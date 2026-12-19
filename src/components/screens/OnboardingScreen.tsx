@@ -8,6 +8,7 @@ import { SheherazadePortrait } from '../art/CharacterPortraits';
 import { HeroFullBody, HeroPortrait } from '../art/GameAssets';
 import { AvatarPickerModal } from '../ui/AvatarPickerModal';
 import { TypewriterText } from '../ui/TypewriterText';
+import { MusicToggleButton } from '../ui/MusicToggleButton';
 
 interface OnboardingScreenProps {
   onComplete: (hero: HeroProfile) => void;
@@ -37,6 +38,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete }
 
   return (
     <main className="relative min-h-screen bg-[#060919] px-4 py-6 sm:py-10 flex items-center justify-center">
+      <div className="fixed top-3.5 right-3.5 z-30">
+        <MusicToggleButton testId="onboarding-music-toggle-btn" className="h-9 w-9 shadow-lg" />
+      </div>
       <DesertAmbientBg />
       <div className="relative z-10 w-full max-w-4xl space-y-6">
         {/* Atmospheric Animated Header */}

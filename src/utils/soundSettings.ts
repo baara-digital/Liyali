@@ -7,10 +7,24 @@ export interface SoundSettings {
 export const SOUND_SETTINGS_KEY = 'layali_sound_settings_v1';
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
-  musicEnabled: false,
+  musicEnabled: true,
   sfxEnabled: true,
-  volume: 70,
+  volume: 25,
 };
+
+type SoundSettingsListener = (settings: SoundSettings) => void;
+const settingsListeners = new Set<SoundSettingsListener>();
+
+function notifySoundSettings(settings: SoundSettings): void {
+  settingsListeners.forEach((listener) => listener(settings));
+}
+
+export function subscribeSoundSettings(listener: SoundSettingsListener): () => void {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
 
 export function loadSoundSettings(): SoundSettings {
   try {
@@ -19,8 +33,14 @@ export function loadSoundSettings(): SoundSettings {
     if (!raw) return DEFAULT_SOUND_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<SoundSettings>;
     return {
-      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : false,
-      sfxEnabled: typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : true,
+      musicEnabled:
+        typeof parsed.musicEnabled === 'boolean'
+          ? parsed.musicEnabled
+          : DEFAULT_SOUND_SETTINGS.musicEnabled,
+      sfxEnabled:
+        typeof parsed.sfxEnabled === 'boolean'
+          ? parsed.sfxEnabled
+          : DEFAULT_SOUND_SETTINGS.sfxEnabled,
       volume:
         typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 100
           ? Math.round(parsed.volume)
@@ -33,15 +53,22 @@ export function loadSoundSettings(): SoundSettings {
 
 export function saveSoundSettings(settings: SoundSettings): void {
   try {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify(settings));
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify(settings));
+    }
   } catch {
     // Ignore storage quota errors
   }
+  notifySoundSettings(settings);
+}
+
+export function updateSoundSettingsPatch(patch: Partial<SoundSettings>): SoundSettings {
+  const next: SoundSettings = { ...loadSoundSettings(), ...patch };
+  saveSoundSettings(next);
+  return next;
 }
 
 let sharedCtx: AudioContext | null = null;
-let musicInterval: number | null = null;
 
 function getAudioContext(): AudioContext | null {
   try {
@@ -88,7 +115,8 @@ export function playSoundEffect(
   settings: SoundSettings = loadSoundSettings()
 ): void {
   if (!settings.sfxEnabled || settings.volume <= 0) return;
-  const volScale = (settings.volume / 100) * 0.12;
+  // Slightly warmer scaling so chimes stay crisp at the soft 25% default music volume
+  const volScale = Math.min(0.18, (settings.volume / 100) * 0.22 + 0.02);
   if (kind === 'tap') {
     playTone(587.33, 0.14, volScale * 0.7);
   } else if (kind === 'equip') {
@@ -101,22 +129,6 @@ export function playSoundEffect(
   }
 }
 
-// Gentle Arabian Hijaz-inspired ambient chimes when music is enabled
-const HIJAZ_NOTES = [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 554.37];
-
-export function syncAmbientMusic(settings: SoundSettings): void {
-  if (musicInterval !== null && typeof window !== 'undefined') {
-    window.clearInterval(musicInterval);
-    musicInterval = null;
-  }
-  if (!settings.musicEnabled || settings.volume <= 0 || typeof window === 'undefined') {
-    return;
-  }
-  const vol = (settings.volume / 100) * 0.045;
-  let step = 0;
-  playTone(HIJAZ_NOTES[0], 0.9, vol);
-  musicInterval = window.setInterval(() => {
-    step = (step + 2) % HIJAZ_NOTES.length;
-    playTone(HIJAZ_NOTES[step], 1.1, vol);
-  }, 1600);
+export function syncAmbientMusic(_settings?: SoundSettings): void {
+  // Contextual MP3 music is driven by src/utils/musicManager.ts subscribing to sound settings.
 }

@@ -29,11 +29,11 @@ export const AccueilScreen: React.FC<AccueilScreenProps> = ({
   const nextStepTitle = !prologueDone
     ? 'Prologue : Les 28 clés de Shéhérazade (Étape 1)'
     : !aladinStoryDone
-    ? 'Conte 1 : Aladin — Le marché de l’oasis'
+    ? 'Le Conte de la Lampe Merveilleuse — Le marché de l’oasis'
     : 'Quiz final : Le marché de l’oasis';
 
   const nextStepDesc = !prologueDone
-    ? 'Découvre les 5 premières lettres arabes (ا, ب, ت, ث, ن) et débloque le pouvoir « Œil du lecteur ».'
+    ? 'Découvre les 6 premières lettres arabes (ا, ب, ت, ث, ج, ح) et débloque le pouvoir « Œil du lecteur ».'
     : !aladinStoryDone
     ? "Traverse les tentes de l'oasis au lever du soleil, salue les marchands et gagne le pouvoir « Langue d’or »."
     : 'Perfectionne ta maîtrise des mots (2 bonnes réponses chacun) pour gravir les rangs du palais.';

@@ -1,44 +1,56 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Check, Lock, Sparkles, X } from 'lucide-react';
 import { ILLUSTRATIONS } from '../../data/illustrations';
 import { PlayerState } from '../../game/engine';
 import {
+  AlphabetMapSummary,
   DesertBackdropKey,
   getDesertBackdropStage,
   PathChapterId,
   ResolvedPathStage,
 } from '../../game/learningPath';
+import { getLockedStageNotice } from '../../game/lessonPhases';
 import { SpeechStatus } from '../../utils/speech';
-import { SculptedPathMedallion } from '../art/SculptedPathMedallion';
 import { StageExerciseView } from './StageExerciseView';
-
-interface PathPoint {
-  x: number;
-  y: number;
-  labelSide: 'left' | 'right';
-}
-
-const NODE_COORDS: PathPoint[] = [
-  { x: 120, y: 84, labelSide: 'right' },
-  { x: 280, y: 222, labelSide: 'left' },
-  { x: 120, y: 360, labelSide: 'right' },
-  { x: 280, y: 498, labelSide: 'left' },
-  { x: 140, y: 636, labelSide: 'right' },
-];
-
-const SEGMENT_PATHS = [
-  'M 120 84 C 225 110, 290 155, 280 222',
-  'M 280 222 C 270 289, 130 293, 120 360',
-  'M 120 360 C 110 427, 270 431, 280 498',
-  'M 280 498 C 290 564, 195 595, 140 636',
-];
 
 const DESERT_BACKDROP_IMAGES: Record<DesertBackdropKey, string> = {
   oasis: ILLUSTRATIONS.decorOasis,
   dunes: ILLUSTRATIONS.decorDunes,
   caverne: ILLUSTRATIONS.decorCaverne,
   palais: ILLUSTRATIONS.decorPalais,
+  palais_etoile: ILLUSTRATIONS.decorPalais,
 };
+
+/**
+ * Tailored vertical focal point so each 941x1672 painted illustration frames its
+ * main landmark (palms, dunes, cave arch, palace domes) cleanly in a panoramic banner.
+ */
+const BACKDROP_OBJECT_POSITIONS: Record<DesertBackdropKey, string> = {
+  oasis: 'object-[50%_30%]',
+  dunes: 'object-[50%_28%]',
+  caverne: 'object-[50%_26%]',
+  palais: 'object-[50%_32%]',
+  palais_etoile: 'object-[50%_26%]',
+};
+
+const BACKDROP_SUBTITLES: Record<DesertBackdropKey, string> = {
+  oasis: 'Les premières clés au bord de l’oasis',
+  dunes: 'Poursuis la piste dorée des dunes',
+  caverne: 'Les sons précieux de la caverne secrète',
+  palais: 'Les lettres royales du premier palais',
+  palais_etoile: 'Les dernières lettres sous le ciel étoilé',
+};
+
+function getStageLettersPreview(
+  stage: ResolvedPathStage,
+  alphabetMapMeta?: AlphabetMapSummary
+): string {
+  const cards = stage.cards ?? [];
+  if (cards.length > 0) {
+    return cards.map((card) => card.arabic).join('  ');
+  }
+  return alphabetMapMeta?.arabicPreview ?? stage.arabicBadge;
+}
 
 interface RecentPathReward {
   completedStageId: string;
@@ -50,6 +62,7 @@ interface RecentPathReward {
 
 interface DesertLearningPathProps {
   chapterId: PathChapterId;
+  alphabetMapMeta?: AlphabetMapSummary;
   stages: ResolvedPathStage[];
   selectedStageId: string;
   onSelectStage: (stageId: string) => void;
@@ -59,13 +72,17 @@ interface DesertLearningPathProps {
   onMarkTraced: (letterId: string) => void;
   onCreditMastery: (itemIds: string[]) => void;
   onCompleteStage: (stageId: string, itemIds: string[]) => void;
-  onStartQuiz: (quizId: 'prologue_quiz' | 'aladin_1_quiz', useOasisQuiz?: boolean) => void;
+  onFailStageExam: (stageId: string) => void;
+  onCompleteStageExamPassed?: (stage: ResolvedPathStage, heartsRemaining: number) => void;
+  nextAlphabetMapLabel?: string;
+  onAdvanceToNextMap?: () => void;
   onExerciseOpenChange?: (open: boolean) => void;
   onStageRewardCelebration?: (title: string, subtitle?: string) => void;
 }
 
 export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
   chapterId,
+  alphabetMapMeta,
   stages,
   selectedStageId,
   onSelectStage,
@@ -75,12 +92,14 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
   onMarkTraced,
   onCreditMastery,
   onCompleteStage,
-  onStartQuiz,
+  onFailStageExam,
+  onCompleteStageExamPassed,
+  nextAlphabetMapLabel,
+  onAdvanceToNextMap,
   onExerciseOpenChange,
-  onStageRewardCelebration,
 }) => {
   const [activeExerciseStageId, setActiveExerciseStageId] = useState<string | null>(null);
-  const [lockedNoticeStageId, setLockedNoticeStageId] = useState<string | null>(null);
+  const [lockedNoticeMessage, setLockedNoticeMessage] = useState<string | null>(null);
   const [recentReward, setRecentReward] = useState<RecentPathReward | null>(null);
   const rewardTimerRef = useRef<number | null>(null);
 
@@ -89,7 +108,7 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
 
   useEffect(() => {
     setActiveExerciseStageId(null);
-    setLockedNoticeStageId(null);
+    setLockedNoticeMessage(null);
     onExerciseOpenChangeRef.current?.(false);
   }, [chapterId]);
 
@@ -101,12 +120,19 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
     };
   }, []);
 
+  const isMapLocked = alphabetMapMeta?.status === 'locked';
+
   const openExerciseForStage = (stage: ResolvedPathStage) => {
-    if (stage.status === 'locked') {
-      setLockedNoticeStageId(stage.id);
+    if (isMapLocked) {
+      setLockedNoticeMessage("Valide d'abord l'étape précédente pour débloquer ce parcours.");
       return;
     }
-    setLockedNoticeStageId(null);
+    if (stage.status === 'locked') {
+      const prevStage = stages.find((s) => s.levelNumber === stage.levelNumber - 1);
+      setLockedNoticeMessage(getLockedStageNotice(prevStage?.id, state));
+      return;
+    }
+    setLockedNoticeMessage(null);
     onSelectStage(stage.id);
     setActiveExerciseStageId(stage.id);
     onExerciseOpenChange?.(true);
@@ -117,15 +143,13 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
     onExerciseOpenChange?.(false);
   };
 
-  const handleStageMiniQuizSuccess = (stage: ResolvedPathStage) => {
+  const handleStageExamPassed = (stage: ResolvedPathStage, heartsRemaining: number) => {
     onCompleteStage(stage.id, stage.itemIds);
+    onCompleteStageExamPassed?.(stage, heartsRemaining);
     const nextStage = stages.find((s) => s.levelNumber === stage.levelNumber + 1) ?? null;
     if (nextStage) {
       onSelectStage(nextStage.id);
     }
-
-    setActiveExerciseStageId(null);
-    onExerciseOpenChange?.(false);
 
     const reward: RecentPathReward = {
       completedStageId: stage.id,
@@ -144,11 +168,20 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
     }, 3400);
   };
 
+  const handleAdvanceNextMap = onAdvanceToNextMap
+    ? () => {
+        setActiveExerciseStageId(null);
+        onExerciseOpenChange?.(false);
+        onAdvanceToNextMap();
+      }
+    : undefined;
+
   const exerciseStage = activeExerciseStageId
     ? stages.find((s) => s.id === activeExerciseStageId) ?? null
     : null;
 
   if (exerciseStage) {
+    const isFinalLevel = exerciseStage.levelNumber === stages.length;
     return (
       <StageExerciseView
         chapterId={chapterId}
@@ -160,29 +193,29 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
         onSpeechStatus={onSpeechStatus}
         onMarkTraced={onMarkTraced}
         onCreditMastery={onCreditMastery}
-        onStageMiniQuizSuccess={handleStageMiniQuizSuccess}
-        onStartQuiz={onStartQuiz}
+        onStageExamPassed={handleStageExamPassed}
+        onStageExamFailed={onFailStageExam}
+        nextAlphabetMapLabel={isFinalLevel ? nextAlphabetMapLabel : undefined}
+        onAdvanceToNextMap={isFinalLevel ? handleAdvanceNextMap : undefined}
       />
     );
   }
 
-  const activeOrSelectedId =
-    stages.find((s) => s.id === selectedStageId && s.status !== 'locked')?.id ??
-    stages.find((s) => s.status === 'active')?.id ??
-    stages[0]?.id;
-
-  const completedCount = stages.filter((s) => s.status === 'completed').length;
-  const backdrop = getDesertBackdropStage(stages, selectedStageId);
+  const completedCount = isMapLocked
+    ? 0
+    : stages.filter((s) => s.status === 'completed').length;
+  const totalLevels = stages.length || 5;
+  const progressPercent = Math.round((completedCount / totalLevels) * 100);
+  const backdrop = getDesertBackdropStage(stages, selectedStageId, chapterId);
   const backdropSrc = DESERT_BACKDROP_IMAGES[backdrop.key];
+  const objectPosition = BACKDROP_OBJECT_POSITIONS[backdrop.key];
+  const stepSubtitle = BACKDROP_SUBTITLES[backdrop.key];
 
   return (
-    <div className="mx-auto max-w-xl">
-      <div
-        data-testid="desert-learning-path"
-        className="relative w-full overflow-hidden rounded-3xl border-2 border-[#F5C542]/50 bg-[#060919] shadow-[0_18px_48px_rgba(3,5,18,0.85)]"
-      >
-        {/* LAYER 0: Full-Bleed Vertical Stage Illustration + Protective Dark Scrim */}
-        <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+    <div data-testid="desert-learning-path" className="mx-auto max-w-xl space-y-4">
+      {/* PART 1: Clean Panoramic Banner (zero buttons overlaid on the illustration) */}
+      <section className="overflow-hidden rounded-3xl border border-[#F5C542]/40 bg-[#0A0E26] shadow-[0_14px_38px_rgba(3,5,18,0.68)]">
+        <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#060919]">
           <img
             key={backdrop.key}
             src={backdropSrc}
@@ -191,234 +224,284 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
             data-backdrop-key={backdrop.key}
             data-backdrop-stage={backdrop.stageLevel}
             decoding="async"
-            className="w-full h-full object-cover object-center transition-opacity duration-500"
+            className={`w-full h-full object-cover ${objectPosition} transition-opacity duration-300 ${
+              backdrop.key === 'palais_etoile' ? 'brightness-90 saturate-125' : ''
+            }`}
           />
-          {/* Subtle dark veil preserving artwork richness while keeping path, text & labels legible */}
+          {backdrop.key === 'palais_etoile' && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(18,12,56,0.44)_0%,rgba(67,56,202,0.18)_52%,rgba(10,14,38,0.4)_100%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_72%_24%,rgba(196,181,253,0.32),transparent_42%),radial-gradient(circle_at_24%_18%,rgba(253,230,138,0.2),transparent_36%)]"
+              />
+            </>
+          )}
+          {/* Subtle bottom fade connecting the artwork into the title strip */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-[#050817]/38"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-[#060919]/82 via-[#060919]/25 to-[#060919]/78"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0A0E26] via-[#0A0E26]/45 to-transparent"
           />
         </div>
 
-        {/* Header Ribbon over Full-Bleed Artwork */}
-        <div className="relative z-20 px-4 pt-3.5 pb-1.5 flex items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2DD4BF] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
-              {chapterId === 'prologue' ? 'Parcours du Prologue' : 'Parcours · Conte 1 : Aladin'}
-            </p>
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#FDE68A] drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
-              {chapterId === 'prologue' ? 'La route des 5 clés' : 'La traversée de l’oasis'}
-            </h2>
+        {/* Step Title, Arabic Preview & Progress Bar */}
+        <div className="px-4 sm:px-5 pt-2.5 pb-4 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 text-xs text-[#2DD4BF] font-semibold">
+                <span>
+                  {alphabetMapMeta ? `Étape ${alphabetMapMeta.stepNumber} sur 5` : 'Parcours'}
+                </span>
+                {alphabetMapMeta && (
+                  <>
+                    <span aria-hidden="true" className="text-[#2DD4BF]/50">
+                      ·
+                    </span>
+                    <span className="tabular-nums">{alphabetMapMeta.letterCount} lettres</span>
+                  </>
+                )}
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FDE68A] leading-tight">
+                {alphabetMapMeta ? alphabetMapMeta.shortName : 'L’oasis'}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#D6CEBA]">{stepSubtitle}</p>
+            </div>
+
+            {alphabetMapMeta && (
+              <div className="shrink-0 text-right pt-0.5">
+                <p
+                  className="font-arabic text-xl sm:text-2xl leading-none text-[#FFF5D6]"
+                  lang="ar"
+                  dir="rtl"
+                >
+                  {alphabetMapMeta.arabicPreview}
+                </p>
+              </div>
+            )}
           </div>
-          <span className="rounded-full bg-[#060919]/70 border border-[#F5C542]/40 px-2.5 py-0.5 text-xs font-bold text-[#FDE68A] tabular-nums backdrop-blur-sm">
-            {completedCount}/5 étapes
-          </span>
-        </div>
 
-        {/* Short Reward Banner upon returning from a validated mini-quiz */}
-        {recentReward && (
-          <div
-            role="status"
-            data-testid="path-reward-banner"
-            className="animate-stage-unlock relative z-20 mx-3.5 mt-1.5 rounded-2xl border border-[#10B981]/65 bg-gradient-to-r from-[#064E3B]/95 via-[#065F46]/95 to-[#0F2C3D]/95 px-3.5 py-2.5 text-xs font-bold text-[#ECFDF5] shadow-[0_0_24px_rgba(16,185,129,0.45)] flex items-center justify-between gap-2 overflow-hidden"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-[#FDE68A] shrink-0" />
-              <span className="truncate sm:whitespace-normal">
-                Niveau {recentReward.completedLevel} validé !{' '}
-                {recentReward.unlockedLevel
-                  ? `Niveau ${recentReward.unlockedLevel} débloqué sur le chemin.`
-                  : 'Toutes les étapes précédentes sont validées.'}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#D6CEBA]">Progression de l&apos;étape</span>
+              <span className="font-bold text-[#FDE68A] tabular-nums">
+                {completedCount}/{totalLevels} niveaux ({progressPercent}%)
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setRecentReward(null)}
-              aria-label="Fermer la récompense"
-              className="text-[#D1FAE5]/80 hover:text-white cursor-pointer shrink-0"
+            <div
+              role="progressbar"
+              aria-label={`Progression de l'étape ${alphabetMapMeta?.shortName ?? ''}`}
+              aria-valuemin={0}
+              aria-valuemax={totalLevels}
+              aria-valuenow={completedCount}
+              className="h-2.5 w-full overflow-hidden rounded-full bg-[#151A3A] border border-white/10"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {lockedNoticeStageId && (
-          <div
-            role="status"
-            className="relative z-20 mx-3.5 mt-1.5 rounded-xl border border-[#FB923C]/50 bg-[#2C1810]/90 px-3 py-1.5 text-xs font-semibold text-[#FFEDD5] flex items-center justify-between gap-2"
-          >
-            <span>Réussis d&apos;abord l&apos;étape précédente pour débloquer celle-ci.</span>
-            <button
-              type="button"
-              onClick={() => setLockedNoticeStageId(null)}
-              aria-label="Fermer l'avis"
-              className="text-[#FFEDD5]/80 hover:text-white cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Main Coordinated S-Path Canvas (400 x 720 coordinate system) */}
-        <div className="relative w-full h-[548px] sm:h-[612px]">
-          {/* LAYER 1: Dotted Golden S-Curve Path with soft dark contrast halo */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 400 720"
-            preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full pointer-events-none"
-          >
-            {SEGMENT_PATHS.map((d, idx) => {
-              const segmentUnlocked = stages[idx]?.status === 'completed';
-              return (
-                <g key={idx}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="rgba(5, 8, 23, 0.56)"
-                    strokeWidth="14"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={segmentUnlocked ? 'rgba(245, 197, 66, 0.35)' : 'rgba(245, 197, 66, 0.16)'}
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={segmentUnlocked ? '#FDE68A' : 'rgba(245, 197, 66, 0.65)'}
-                    strokeWidth="4.2"
-                    strokeDasharray="10 10"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* LAYER 2: 5 Zigzag Sculpted Round Medallions */}
-          {stages.map((stage, idx) => {
-            const coord = NODE_COORDS[idx] ?? NODE_COORDS[0];
-            const leftPct = `${(coord.x / 400) * 100}%`;
-            const topPct = `${(coord.y / 720) * 100}%`;
-            const isSelected = activeOrSelectedId === stage.id && stage.status !== 'locked';
-            const isRightLabel = coord.labelSide === 'right';
-            const isJustCompleted = recentReward?.completedStageId === stage.id;
-            const isJustUnlocked = recentReward?.unlockedStageId === stage.id;
-
-            const medallionSizeClasses =
-              stage.status === 'completed'
-                ? 'w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] hover:scale-105 active:scale-95 cursor-pointer'
-                : stage.status === 'active'
-                ? 'w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] hover:scale-105 active:scale-95 cursor-pointer'
-                : 'w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] opacity-90 cursor-not-allowed';
-
-            const stateHint =
-              stage.status === 'completed'
-                ? 'Validé · Réviser'
-                : stage.status === 'active'
-                ? 'Étape en cours'
-                : 'Verrouillé';
-
-            return (
               <div
-                key={stage.id}
-                style={{ left: leftPct, top: topPct }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 z-10"
-              >
-                <div className="relative flex items-center justify-center">
-                  {stage.status === 'active' && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 -m-3 rounded-full bg-[#F5C542]/40 blur-lg animate-lamp-glow pointer-events-none"
-                    />
-                  )}
-
-                  {stage.status === 'completed' && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 -m-1.5 rounded-full bg-[#10B981]/25 blur-md pointer-events-none"
-                    />
-                  )}
-
-                  {(isJustCompleted || isJustUnlocked) && (
-                    <span
-                      aria-hidden="true"
-                      className="animate-sparkle-burst absolute -inset-3 rounded-full border-2 border-[#FDE68A]/85 pointer-events-none"
-                    />
-                  )}
-
-                  <button
-                    type="button"
-                    data-testid={`path-node-${stage.levelNumber}`}
-                    data-stage-status={stage.status}
-                    aria-label={`Étape ${stage.levelNumber} : ${stage.title} (${stateHint})`}
-                    onClick={() => openExerciseForStage(stage)}
-                    className={`relative rounded-full inline-flex items-center justify-center transition-transform focus:outline-none focus-visible:ring-4 focus-visible:ring-[#2DD4BF] ${medallionSizeClasses} ${
-                      isSelected ? 'drop-shadow-[0_0_16px_rgba(253,230,138,0.65)]' : ''
-                    } ${isJustCompleted || isJustUnlocked ? 'animate-stage-unlock' : ''}`}
-                  >
-                    <SculptedPathMedallion
-                      idKey={stage.id}
-                      status={stage.status}
-                      levelNumber={stage.levelNumber}
-                    />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openExerciseForStage(stage)}
-                    className={`absolute top-1/2 -translate-y-1/2 w-[144px] sm:w-[174px] rounded-2xl px-2.5 py-1.5 backdrop-blur-sm border transition ${
-                      isRightLabel
-                        ? 'left-full ml-2.5 sm:ml-3.5 text-left'
-                        : 'right-full mr-2.5 sm:mr-3.5 text-right'
-                    } ${
-                      stage.status === 'completed'
-                        ? 'bg-[#082E28]/85 border-[#10B981]/50 hover:border-[#F5C542] cursor-pointer'
-                        : stage.status === 'active'
-                        ? 'bg-[#19153D]/92 border-[#F5C542]/70 shadow-lg cursor-pointer'
-                        : 'bg-[#0C1026]/80 border-white/10 opacity-75 cursor-not-allowed'
-                    }`}
-                  >
-                    <div
-                      className={`flex items-baseline gap-1.5 ${
-                        isRightLabel ? 'justify-start' : 'justify-end'
-                      }`}
-                    >
-                      <span
-                        className="font-arabic text-lg sm:text-xl leading-none text-[#FDE68A] whitespace-nowrap shrink-0"
-                        lang="ar"
-                      >
-                        {stage.arabicBadge}
-                      </span>
-                      <span className="text-xs sm:text-sm font-extrabold text-[#F8F4E8] truncate">
-                        {stage.title}
-                      </span>
-                    </div>
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-[#D6CEBA] truncate">
-                      {stage.status === 'completed'
-                        ? '✓ Validé · Réviser'
-                        : stage.status === 'active'
-                        ? stage.subtitle
-                        : 'Niveau verrouillé'}
-                    </p>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                className="h-full rounded-full bg-gradient-to-r from-[#F5C542] via-[#FDE047] to-[#34D399] transition-all duration-300"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* Reward & Locked Notices */}
+      {recentReward && (
+        <div
+          role="status"
+          data-testid="path-reward-banner"
+          className="animate-stage-unlock rounded-2xl border border-[#10B981]/55 bg-[#064E3B]/90 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#ECFDF5] flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-[#FDE68A] shrink-0" />
+            <span className="leading-snug">
+              Niveau {recentReward.completedLevel} validé !{' '}
+              {recentReward.unlockedLevel
+                ? `Niveau ${recentReward.unlockedLevel} débloqué.`
+                : 'Parcours terminé !'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecentReward(null)}
+            aria-label="Fermer la récompense"
+            className="text-[#D1FAE5]/80 hover:text-white cursor-pointer shrink-0 p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {lockedNoticeMessage && (
+        <div
+          role="status"
+          data-testid="locked-stage-notice"
+          className="rounded-2xl border border-[#FB923C]/55 bg-[#2C1810]/90 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#FFEDD5] flex items-center justify-between gap-2"
+        >
+          <span className="leading-snug">{lockedNoticeMessage}</span>
+          <button
+            type="button"
+            onClick={() => setLockedNoticeMessage(null)}
+            aria-label="Fermer l'avis"
+            className="text-[#FFEDD5]/80 hover:text-white cursor-pointer shrink-0 p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* PART 2: 5 Vertically Stacked Level Cards Connected by a Golden Progress Line */}
+      <ol
+        aria-label={`Niveaux de l'étape ${alphabetMapMeta?.shortName ?? ''}`}
+        className="space-y-0"
+      >
+        {stages.map((stage, idx) => {
+          const isFirst = idx === 0;
+          const isLast = idx === stages.length - 1;
+          const effectiveStatus: ResolvedPathStage['status'] = isMapLocked ? 'locked' : stage.status;
+          const isCompleted = effectiveStatus === 'completed';
+          const isActive = effectiveStatus === 'active';
+          const isLocked = effectiveStatus === 'locked';
+          const isJustCompleted = !isMapLocked && recentReward?.completedStageId === stage.id;
+          const isJustUnlocked = !isMapLocked && recentReward?.unlockedStageId === stage.id;
+
+          const topLineActive = !isMapLocked && !isFirst && stages[idx - 1]?.status === 'completed';
+          const bottomLineActive = !isMapLocked && !isLast && isCompleted;
+          const lettersPreview = getStageLettersPreview(stage, alphabetMapMeta);
+
+          const stateHint = isCompleted
+            ? 'Validé · Réviser'
+            : isActive
+            ? 'Commencer'
+            : 'Verrouillé';
+
+          return (
+            <li key={stage.id} className="relative flex items-stretch gap-2.5 sm:gap-3.5">
+              {/* Left Golden Vertical Timeline & Numbered Badge */}
+              <div
+                aria-hidden="true"
+                className="relative flex w-10 sm:w-11 shrink-0 flex-col items-center"
+              >
+                {/* Upper golden connector segment */}
+                <span
+                  className={`w-[2.5px] flex-1 ${
+                    isFirst
+                      ? 'bg-transparent'
+                      : topLineActive
+                      ? 'bg-gradient-to-b from-[#F5C542] to-[#FDE68A]'
+                      : 'bg-[#F5C542]/28'
+                  }`}
+                />
+
+                {/* Numbered Level Badge (1..5) */}
+                <span
+                  className={`relative z-10 flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full font-display text-sm sm:text-base font-bold tabular-nums transition-transform ${
+                    isCompleted
+                      ? 'bg-gradient-to-b from-[#34D399] to-[#059669] text-[#042F22] border-2 border-[#FDE68A]/75 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                      : isActive
+                      ? 'bg-gradient-to-b from-[#FEF08A] via-[#F5C542] to-[#C88412] text-[#241304] ring-4 ring-[#F5C542]/20 shadow-[0_0_16px_rgba(245,197,66,0.42)]'
+                      : 'bg-[#0F142F] text-[#94A3B8] border border-[#F5C542]/30'
+                  } ${isJustCompleted || isJustUnlocked ? 'animate-stage-unlock' : ''}`}
+                >
+                  {stage.levelNumber}
+                </span>
+
+                {/* Lower golden connector segment */}
+                <span
+                  className={`w-[2.5px] flex-1 ${
+                    isLast
+                      ? 'bg-transparent'
+                      : bottomLineActive
+                      ? 'bg-gradient-to-b from-[#FDE68A] to-[#F5C542]'
+                      : 'bg-[#F5C542]/28'
+                  }`}
+                />
+              </div>
+
+              {/* Main Level Card */}
+              <div className="flex-1 min-w-0 py-1.5 sm:py-2">
+                <button
+                  type="button"
+                  data-testid={`path-node-${stage.levelNumber}`}
+                  data-stage-status={effectiveStatus}
+                  aria-label={`Niveau ${stage.levelNumber} : ${stage.title} (${stateHint})`}
+                  onClick={() => openExerciseForStage(stage)}
+                  className={`w-full min-h-[78px] sm:min-h-[84px] rounded-2xl px-3.5 sm:px-4 py-3 text-left flex items-center justify-between gap-3 transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#1A1744] via-[#14183E] to-[#111635] border-2 border-[#F5C542]/80 shadow-[0_10px_26px_rgba(3,5,18,0.58)] hover:border-[#FEF08A] active:scale-[0.99] cursor-pointer'
+                      : isCompleted
+                      ? 'bg-[#0B1C28]/90 border border-[#10B981]/45 hover:border-[#F5C542]/65 active:scale-[0.99] cursor-pointer'
+                      : 'bg-[#0A0E24]/80 border border-white/10 opacity-90 hover:border-[#F5C542]/35 cursor-pointer'
+                  }`}
+                >
+                  {/* Center: Clear Lesson Title + Relevant Arabic Letters */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="space-y-0.5">
+                      <h3
+                        className={`font-display text-sm sm:text-base font-bold leading-snug ${
+                          isActive
+                            ? 'text-[#FDE68A]'
+                            : isCompleted
+                            ? 'text-[#ECFDF5]'
+                            : 'text-[#CBD5E1]'
+                        }`}
+                      >
+                        {stage.title}
+                      </h3>
+                      <p
+                        className={`text-[11px] sm:text-xs leading-snug ${
+                          isLocked ? 'text-[#94A3B8]' : 'text-[#D6CEBA]'
+                        }`}
+                      >
+                        {stage.subtitle}
+                      </p>
+                    </div>
+
+                    <p
+                      className={`font-arabic text-lg sm:text-xl leading-relaxed tracking-wide truncate ${
+                        isActive
+                          ? 'text-[#FFF7D6]'
+                          : isCompleted
+                          ? 'text-[#A7F3D0]'
+                          : 'text-[#94A3B8]'
+                      }`}
+                      lang="ar"
+                      dir="rtl"
+                    >
+                      {lettersPreview}
+                    </p>
+                  </div>
+
+                  {/* Right Action Control */}
+                  <div className="shrink-0 flex items-center justify-center">
+                    {isActive ? (
+                      <span className="gold-cta inline-flex min-h-[40px] items-center justify-center rounded-xl px-3 sm:px-4 py-2 font-display text-xs sm:text-sm font-bold whitespace-nowrap shrink-0">
+                        Commencer
+                      </span>
+                    ) : isCompleted ? (
+                      <span
+                        title="Niveau terminé · Toucher pour réviser"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#10B981]/20 border border-[#34D399]/65 text-[#34D399]"
+                      >
+                        <Check className="w-5 h-5 stroke-[2.75]" />
+                      </span>
+                    ) : (
+                      <span
+                        title="Niveau verrouillé"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/5 border border-white/15 text-[#94A3B8]"
+                      >
+                        <Lock className="w-4 h-4" />
+                      </span>
+                    )}
+                  </div>
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 };

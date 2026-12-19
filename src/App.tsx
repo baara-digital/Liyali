@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addEnergy,
   applyQuizCompletion,
@@ -13,6 +13,7 @@ import {
   purchaseShopItem,
   recordCorrectItemAnswers,
   recordFailedReviewWord,
+  recordInsufficientHeartsStage,
   recordWritingLetterError,
   savePlayerState,
   setWritingReviewRound,
@@ -31,7 +32,20 @@ import { AventureScreen } from './components/screens/AventureScreen';
 import { MonHerosScreen } from './components/screens/MonHerosScreen';
 import { CelebrationOverlay, CelebrationState } from './components/ui/CelebrationToast';
 import { DesertAmbientBg } from './components/art/DesertAmbientBg';
+import { CloudSyncModal } from './components/ui/CloudSyncModal';
 import { getAppBodyState, shouldShowCaveEntranceOnBoot } from './game/caveGate';
+import { getProgressSyncFingerprint } from './game/cloudSyncLogic';
+import { resolveMusicTrack } from './utils/musicLogic';
+import { musicManager } from './utils/musicManager';
+import {
+  CloudAuthUser,
+  CloudSyncStatus,
+  formatFirebaseError,
+  isCloudSyncConfigured,
+  saveRemoteProgress,
+  subscribeCloudAuth,
+  syncLocalWithCloudOnSignIn,
+} from './services/firebaseSync';
 
 export default function App() {
   const [state, setState] = useState<PlayerState>(() => {
@@ -61,8 +75,20 @@ export default function App() {
     'prologue'
   );
   const [celebration, setCelebration] = useState<CelebrationState | null>(null);
+  const [cloudUser, setCloudUser] = useState<CloudAuthUser | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(() =>
+    isCloudSyncConfigured() ? 'signed_out' : 'unconfigured'
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [showCloudModal, setShowCloudModal] = useState(false);
+
+  const stateRef = useRef<PlayerState>(state);
+  const lastSyncedFingerprintRef = useRef<string | null>(null);
+  const cloudReadyForAutoSaveRef = useRef<boolean>(false);
 
   useEffect(() => {
+    stateRef.current = state;
     savePlayerState(state);
   }, [state]);
 
@@ -72,6 +98,15 @@ export default function App() {
       hasOnboarded: state.hasOnboarded,
     });
   }, [showCaveEntrance, state.hasOnboarded]);
+
+  useEffect(() => {
+    const track = resolveMusicTrack({
+      showCaveEntrance,
+      hasOnboarded: state.hasOnboarded,
+      activeTab,
+    });
+    musicManager.setTrack(track);
+  }, [showCaveEntrance, state.hasOnboarded, activeTab]);
 
   const triggerCelebration = (
     kind: CelebrationState['kind'],
@@ -84,6 +119,104 @@ export default function App() {
       setCelebration((curr) => (curr?.id === id ? null : curr));
     }, 3200);
   };
+
+  // Subscribe to Firebase Auth and merge local + Firestore state immediately on sign-in.
+  useEffect(() => {
+    if (!isCloudSyncConfigured()) {
+      setCloudSyncStatus('unconfigured');
+      return;
+    }
+
+    let cancelled = false;
+    const unsubscribe = subscribeCloudAuth((user) => {
+      if (cancelled) return;
+      setCloudUser(user);
+      setCloudSyncError(null);
+
+      if (!user) {
+        cloudReadyForAutoSaveRef.current = false;
+        lastSyncedFingerprintRef.current = null;
+        setCloudSyncStatus('signed_out');
+        return;
+      }
+
+      setCloudSyncStatus('syncing');
+      cloudReadyForAutoSaveRef.current = false;
+      void syncLocalWithCloudOnSignIn(user.uid, stateRef.current)
+        .then(({ mergedState, hadRemote, syncedAt }) => {
+          if (cancelled) return;
+          lastSyncedFingerprintRef.current = getProgressSyncFingerprint(mergedState);
+          cloudReadyForAutoSaveRef.current = true;
+          setState(mergedState);
+          savePlayerState(mergedState);
+          setLastSyncedAt(syncedAt);
+          setCloudSyncStatus('synced');
+          triggerCelebration(
+            'both',
+            'Progression synchronisée !',
+            hadRemote
+              ? 'Ta sauvegarde locale et celle du cloud ont été fusionnées.'
+              : 'Ta progression est maintenant sauvegardée dans le cloud.'
+          );
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          cloudReadyForAutoSaveRef.current = false;
+          setCloudSyncStatus('error');
+          setCloudSyncError(formatFirebaseError(err));
+        });
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  // Auto-save important progression changes to Firestore (debounced, skipping no-op writes).
+  useEffect(() => {
+    if (!cloudUser || !cloudReadyForAutoSaveRef.current || !isCloudSyncConfigured()) return;
+    const fingerprint = getProgressSyncFingerprint(state);
+    if (fingerprint === lastSyncedFingerprintRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
+      void saveRemoteProgress(cloudUser.uid, stateRef.current)
+        .then((syncedAt) => {
+          lastSyncedFingerprintRef.current = getProgressSyncFingerprint(stateRef.current);
+          setLastSyncedAt(syncedAt);
+          setCloudSyncStatus('synced');
+        })
+        .catch((err) => {
+          setCloudSyncStatus('error');
+          setCloudSyncError(formatFirebaseError(err));
+        });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [state, cloudUser]);
+
+  const handleManualCloudSync = useCallback(async () => {
+    if (!cloudUser || !isCloudSyncConfigured()) return;
+    setCloudSyncStatus('syncing');
+    setCloudSyncError(null);
+    try {
+      const { mergedState, syncedAt } = await syncLocalWithCloudOnSignIn(
+        cloudUser.uid,
+        stateRef.current
+      );
+      lastSyncedFingerprintRef.current = getProgressSyncFingerprint(mergedState);
+      cloudReadyForAutoSaveRef.current = true;
+      setState(mergedState);
+      savePlayerState(mergedState);
+      setLastSyncedAt(syncedAt);
+      setCloudSyncStatus('synced');
+    } catch (err) {
+      setCloudSyncStatus('error');
+      setCloudSyncError(formatFirebaseError(err));
+    }
+  }, [cloudUser]);
 
   const handleOnboardingComplete = (hero: HeroProfile) => {
     setState((prev) => ({
@@ -143,6 +276,10 @@ export default function App() {
 
   const handleCompletePathStage = (stageId: string, itemIds: string[]) => {
     setState((prev) => completePathStage(prev, stageId, itemIds));
+  };
+
+  const handleFailPathStage = (stageId: string) => {
+    setState((prev) => recordInsufficientHeartsStage(prev, stageId));
   };
 
   const handleUsePower = (powerId: PowerId): boolean => {
@@ -266,7 +403,12 @@ export default function App() {
         ) : (
           <div className="pb-24">
             <DesertAmbientBg variant={activeTab === 'accueil' ? 'home' : 'subtle'} />
-            <TopHudBar state={state} />
+            <TopHudBar
+              state={state}
+              onOpenCloudSync={() => setShowCloudModal(true)}
+              cloudSyncStatus={cloudSyncStatus}
+              cloudUserEmail={cloudUser?.email ?? null}
+            />
             <CelebrationOverlay celebration={celebration} />
 
             <main className="relative z-10 mx-auto w-full max-w-4xl px-3.5 sm:px-6 pt-4 sm:pt-6">
@@ -284,11 +426,11 @@ export default function App() {
                   key={`${learnInitialSubTab}-${learnInitialChapter}`}
                   state={state}
                   initialSubTab={learnInitialSubTab}
-                  initialChapter={learnInitialChapter}
                   onToggleReadingHints={handleToggleReadingHints}
                   onMarkTraced={handleMarkTraced}
                   onCreditMastery={handleCreditMastery}
                   onCompletePathStage={handleCompletePathStage}
+                  onFailPathStage={handleFailPathStage}
                   onRewardCoins={handleRewardCoins}
                   onRewardReviewCoin={handleRewardReviewCoin}
                   onUsePower={handleUsePower}
@@ -323,11 +465,24 @@ export default function App() {
                   onToggleEquip={handleToggleEquip}
                   onUpdateHeroProfile={handleUpdateHeroProfile}
                   onToggleReadingHints={handleToggleReadingHints}
+                  onOpenCloudSync={() => setShowCloudModal(true)}
+                  cloudUser={cloudUser}
+                  cloudSyncStatus={cloudSyncStatus}
                 />
               )}
             </main>
 
             <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
+            <CloudSyncModal
+              isOpen={showCloudModal}
+              onClose={() => setShowCloudModal(false)}
+              state={state}
+              user={cloudUser}
+              syncStatus={cloudSyncStatus}
+              lastSyncedAt={lastSyncedAt}
+              syncError={cloudSyncError}
+              onManualSync={handleManualCloudSync}
+            />
           </div>
         ))}
       {caveGateOverlay}

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Volume2, Gauge } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { speakArabic, SpeechStatus } from '../../utils/speech';
+import { SpeakerIcon } from './SpeakerIcon';
 
 interface AudioPlayButtonProps {
   speechText: string;
@@ -30,7 +31,7 @@ export const AudioPlayButton: React.FC<AudioPlayButtonProps> = ({
           compact ? 'min-h-[40px] px-3 text-xs' : 'min-h-[44px] px-3.5 text-sm font-semibold'
         }`}
       >
-        <Volume2 className="w-4 h-4 shrink-0" />
+        <SpeakerIcon speechText={speechText} slow={false} className="w-4 h-4 shrink-0" />
         <span>{compact ? 'Normal' : label}</span>
       </button>
       <button
@@ -42,7 +43,12 @@ export const AudioPlayButton: React.FC<AudioPlayButtonProps> = ({
           compact ? 'min-h-[40px] px-2.5 text-xs' : 'min-h-[44px] px-3 text-xs font-semibold'
         }`}
       >
-        <Gauge className="w-3.5 h-3.5 shrink-0" />
+        <SpeakerIcon
+          speechText={speechText}
+          slow={true}
+          className="w-3.5 h-3.5 shrink-0"
+          idleIcon={<Gauge className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+        />
         <span>Lent</span>
       </button>
     </div>

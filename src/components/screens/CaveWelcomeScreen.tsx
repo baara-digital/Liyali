@@ -5,6 +5,7 @@ import {
   CAVE_OPEN_DURATION_MS,
   CAVE_REDUCED_OPEN_DURATION_MS,
 } from '../../game/caveGate';
+import { MusicToggleButton } from '../ui/MusicToggleButton';
 
 interface CaveWelcomeScreenProps {
   onOpeningStart?: () => void;
@@ -226,6 +227,15 @@ export const CaveWelcomeScreen: React.FC<CaveWelcomeScreenProps> = ({
         isOpening ? 'pointer-events-none' : ''
       }`}
     >
+      {/* Top-right Music Speaker Toggle */}
+      <div
+        className={`fixed top-3.5 right-3.5 z-20 transition-opacity duration-300 ${
+          isOpening ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <MusicToggleButton testId="cave-music-toggle-btn" className="h-9 w-9 shadow-lg" />
+      </div>
+
       {/* Radiant Golden Light Halo behind the parting doors */}
       <div
         aria-hidden="true"

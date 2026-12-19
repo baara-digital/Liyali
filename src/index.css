@@ -338,6 +338,30 @@
   animation: stageUnlockBurst 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes soundwaveBar {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-soundwave-bar-1 {
+  transform-origin: bottom center;
+  animation: soundwaveBar 0.72s ease-in-out infinite;
+}
+
+.animate-soundwave-bar-2 {
+  transform-origin: bottom center;
+  animation: soundwaveBar 0.56s ease-in-out infinite 0.14s;
+}
+
+.animate-soundwave-bar-3 {
+  transform-origin: bottom center;
+  animation: soundwaveBar 0.68s ease-in-out infinite 0.28s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-twinkle,
   .animate-sway,
@@ -353,7 +377,10 @@
   .animate-ken-burns,
   .animate-carpet-float,
   .animate-cave-halo,
-  .animate-stage-unlock {
+  .animate-stage-unlock,
+  .animate-soundwave-bar-1,
+  .animate-soundwave-bar-2,
+  .animate-soundwave-bar-3 {
     animation: none;
   }
 }

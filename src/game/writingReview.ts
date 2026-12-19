@@ -130,8 +130,55 @@ export function getDictationWordsWithAvailability(
   });
 }
 
+export interface WritingLetterOption {
+  id: string;
+  key: string;
+  arabic: string;
+  tracingChar: string;
+  speechText: string;
+  transliteration: string;
+  shortVowelsHint: string;
+  description: string;
+  stepNumber: 1 | 2 | 3 | 4 | 5;
+  unlocked: boolean;
+}
+
 export function getTraceableLetters() {
   return LEARNING_ITEMS.filter((item) => item.traceable);
+}
+
+/**
+ * Returns all 28 Arabic letters ordered by the 5 desert steps, marking each
+ * letter as unlocked if its step (or an earlier step) is active/completed.
+ * Step 1 (Oasis) is always unlocked from the start.
+ */
+export function buildWritingLettersForSteps(
+  letters: Array<{
+    key: string;
+    stepNumber: 1 | 2 | 3 | 4 | 5;
+    arabic: string;
+    displayArabic?: string;
+    speechName: string;
+    name: string;
+    sound: string;
+    description: string;
+    masteryItemId?: string;
+  }>,
+  unlockedStepNumbers: number[]
+): WritingLetterOption[] {
+  const unlockedSet = new Set<number>([1, ...unlockedStepNumbers]);
+  return letters.map((l) => ({
+    id: l.masteryItemId ?? `letter_${l.key}`,
+    key: l.key,
+    arabic: l.displayArabic ?? l.arabic,
+    tracingChar: l.arabic,
+    speechText: l.speechName,
+    transliteration: l.name,
+    shortVowelsHint: `son « ${l.sound} »`,
+    description: l.description,
+    stepNumber: l.stepNumber,
+    unlocked: unlockedSet.has(l.stepNumber),
+  }));
 }
 
 export function areAllTraceableLettersMastered(

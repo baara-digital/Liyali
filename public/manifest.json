@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "Layali — Les Mille et Une Nuits de l'Arabe",
+  "short_name": "Layali",
+  "description": "Apprends l'alphabet arabe et découvre les premiers mots avec Shéhérazade dans Le Conte de la Lampe Merveilleuse.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0D17",
+  "theme_color": "#D4AF37",
+  "categories": ["education", "books"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

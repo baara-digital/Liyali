@@ -21,7 +21,7 @@ export const CelebrationOverlay: React.FC<{
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 top-20 z-50 flex flex-col items-center px-4"
     >
-      <div className="relative overflow-hidden rounded-2xl border border-[#F5C542]/60 bg-[#12163D]/95 px-5 py-3.5 shadow-2xl max-w-sm w-full text-center">
+      <div className="relative overflow-hidden rounded-2xl border-2 border-[#F5C542]/80 bg-[#12163D] px-5 py-3.5 shadow-[0_14px_38px_rgba(3,5,18,0.85)] max-w-sm w-full text-center">
         {/* Golden sparkles burst */}
         {showCoins && (
           <div aria-hidden="true" className="absolute inset-0 pointer-events-none">

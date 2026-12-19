@@ -39,6 +39,8 @@ export interface PlayerState {
   writingReviewRound: number;
   dailyReviewCoins: { date: string; earned: number };
   failedReviewWords: string[];
+  /** Stage ids finished with fewer than 2 hearts in Phase 3 final exam */
+  insufficientHeartsStages?: string[];
 }
 
 export const MAX_ENERGY = 5;
@@ -84,6 +86,7 @@ export function createInitialPlayerState(overrides?: Partial<PlayerState>): Play
     writingReviewRound: 1,
     dailyReviewCoins: { date: '', earned: 0 },
     failedReviewWords: [],
+    insufficientHeartsStages: [],
     ...overrides,
   };
 }
@@ -258,11 +261,13 @@ export function completePathStage(
   const nextStages = alreadyCompleted
     ? state.completedPathStages
     : [...state.completedPathStages, stageId];
+  const nextInsufficient = (state.insufficientHeartsStages ?? []).filter((id) => id !== stageId);
 
   if (creditItemIds.length === 0) {
     return {
       ...state,
       completedPathStages: nextStages,
+      insufficientHeartsStages: nextInsufficient,
     };
   }
 
@@ -277,6 +282,16 @@ export function completePathStage(
     ...state,
     completedPathStages: nextStages,
     masteryCounts: nextMastery,
+    insufficientHeartsStages: nextInsufficient,
+  };
+}
+
+export function recordInsufficientHeartsStage(state: PlayerState, stageId: string): PlayerState {
+  const current = state.insufficientHeartsStages ?? [];
+  if (current.includes(stageId)) return state;
+  return {
+    ...state,
+    insufficientHeartsStages: [...current, stageId],
   };
 }
 
@@ -431,6 +446,7 @@ export function loadPlayerState(): PlayerState {
             }
           : { date: '', earned: 0 },
       failedReviewWords: parsed.failedReviewWords ?? [],
+      insufficientHeartsStages: parsed.insufficientHeartsStages ?? [],
     };
   } catch {
     return createInitialPlayerState();

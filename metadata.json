@@ -2,5 +2,5 @@
   "name": "Layali — Les Mille et Une Nuits de l'Arabe",
   "description": "Application ludique mobile-first pour apprendre l'arabe pas à pas dans l'univers des contes des Mille et une nuits avec Shéhérazade.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

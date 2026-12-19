@@ -19,13 +19,14 @@ import {
   PlayerState,
   PowerId,
 } from '../../game/engine';
+import { ALL_ARABIC_LETTERS, resolveAlphabetMapSummaries } from '../../game/learningPath';
 import {
   areAllTraceableLettersMastered,
   buildWeightedReviewQueue,
+  buildWritingLettersForSteps,
   DictationWordAvailability,
   getDictationWordsWithAvailability,
   getRoundModelStyle,
-  getTraceableLetters,
   pickRandomDictationWord,
 } from '../../game/writingReview';
 import { SpeechStatus } from '../../utils/speech';
@@ -64,7 +65,25 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
   onClearFailedReviewWord,
   onSpeechStatus,
 }) => {
-  const traceableLetters = useMemo(() => getTraceableLetters(), []);
+  const unlockedStepNumbers = useMemo(() => {
+    const summaries = resolveAlphabetMapSummaries(state);
+    return summaries.filter((m) => m.status !== 'locked').map((m) => m.stepNumber);
+  }, [state]);
+
+  const allAlphabetLetters = useMemo(
+    () => buildWritingLettersForSteps(ALL_ARABIC_LETTERS, unlockedStepNumbers),
+    [unlockedStepNumbers]
+  );
+
+  const unlockedLetters = useMemo(
+    () => allAlphabetLetters.filter((l) => l.unlocked),
+    [allAlphabetLetters]
+  );
+
+  const [showAllAlphabet, setShowAllAlphabet] = useState(false);
+  const displayedLetters = showAllAlphabet ? allAlphabetLetters : unlockedLetters;
+
+  const traceableLetters = displayedLetters;
   const allLettersMastered = areAllTraceableLettersMastered(state.masteryCounts);
   const dailyCoinsEarned = getDailyReviewCoinsEarned(state);
 
@@ -78,11 +97,11 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
   const [roundQueue, setRoundQueue] = useState<string[]>(() => {
     if (allLettersMastered) {
       return buildWeightedReviewQueue(
-        traceableLetters.map((l) => l.id),
+        unlockedLetters.map((l) => l.id),
         state.writingErrorsByLetter
       );
     }
-    return traceableLetters.map((l) => l.id);
+    return unlockedLetters.map((l) => l.id);
   });
   const [queueIndex, setQueueIndex] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
@@ -117,9 +136,9 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
   }, [hintSecondsLeft]);
 
   // Reset hint when moving to another letter
-  const currentLetterId = roundQueue[queueIndex] ?? traceableLetters[0].id;
+  const currentLetterId = roundQueue[queueIndex] ?? displayedLetters[0]?.id ?? allAlphabetLetters[0].id;
   const activeLetter =
-    traceableLetters.find((l) => l.id === currentLetterId) ?? traceableLetters[0];
+    allAlphabetLetters.find((l) => l.id === currentLetterId) ?? displayedLetters[0] ?? allAlphabetLetters[0];
 
   useEffect(() => {
     setHintSecondsLeft(0);
@@ -408,7 +427,7 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-[#D6CEBA]">
                   {reviewRound === 1
-                    ? 'Maîtrise les 5 lettres (2 réussites) pour lancer automatiquement la révision.'
+                    ? 'Maîtrise tes lettres débloquées (2 réussites) pour lancer automatiquement la révision.'
                     : reviewRound === 2
                     ? 'Modèle très pâle et ordre aléatoire. Les lettres souvent ratées reviennent plus souvent.'
                     : 'Sans modèle ! Utilise le bouton « Indice » (pouvoir Œil du lecteur) pour revoir la forme 3 secondes.'}
@@ -436,9 +455,44 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
               </div>
             )}
 
+            {/* Letter Picker Header + Toggle « Voir tout l'alphabet » */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p className="text-xs font-bold text-[#2DD4BF]">
+                {showAllAlphabet
+                  ? `Tout l'alphabet (${allAlphabetLetters.length} lettres)`
+                  : `Lettres débloquées (${unlockedLetters.length}/${allAlphabetLetters.length})`}
+              </p>
+              <button
+                type="button"
+                data-testid="writing-toggle-all-alphabet"
+                onClick={() => {
+                  const next = !showAllAlphabet;
+                  setShowAllAlphabet(next);
+                  if (!next) {
+                    const unlockedIds = unlockedLetters.map((l) => l.id);
+                    const unlockedSet = new Set(unlockedIds);
+                    setRoundQueue((currentQueue) => {
+                      const filtered = currentQueue.filter((id) => unlockedSet.has(id));
+                      return filtered.length > 0 ? filtered : unlockedIds;
+                    });
+                    setQueueIndex(0);
+                  }
+                  setStatusMessage('');
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#F5C542]/40 bg-[#12163D] hover:border-[#F5C542] text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {showAllAlphabet
+                    ? 'Lettres débloquées seulement'
+                    : "Voir tout l'alphabet"}
+                </span>
+              </button>
+            </div>
+
             {/* Letter Picker / Round Progress Strip */}
-            <div className="flex flex-wrap gap-2">
-              {traceableLetters.map((letter) => {
+            <div className="flex flex-wrap gap-2" data-testid="writing-letter-picker">
+              {displayedLetters.map((letter) => {
                 const selected = letter.id === activeLetter.id;
                 const mastered = (state.masteryCounts[letter.id] ?? 0) >= MASTERY_THRESHOLD;
                 const errCount = state.writingErrorsByLetter[letter.id] ?? 0;
@@ -446,6 +500,8 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
                   <button
                     key={letter.id}
                     type="button"
+                    data-testid={`writing-letter-${letter.key}`}
+                    data-unlocked={letter.unlocked ? 'true' : 'false'}
                     onClick={() => {
                       const foundIdx = roundQueue.findIndex(
                         (id, idx) => idx >= queueIndex && id === letter.id
@@ -465,7 +521,9 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
                     className={`min-h-[48px] min-w-[64px] px-3 py-2 rounded-2xl border flex items-center justify-center gap-2 transition cursor-pointer ${
                       selected
                         ? 'border-[#F5C542] bg-[#F5C542]/20 text-[#FDE68A]'
-                        : 'border-white/15 bg-[#090D24] text-[#D6CEBA] hover:border-[#F5C542]/45'
+                        : letter.unlocked
+                        ? 'border-white/15 bg-[#090D24] text-[#D6CEBA] hover:border-[#F5C542]/45'
+                        : 'border-white/10 bg-[#090D24]/70 text-[#94A3B8] hover:border-[#F5C542]/35'
                     }`}
                   >
                     <span className="font-arabic text-2xl leading-none" lang="ar">
@@ -473,6 +531,9 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
                     </span>
                     <span className="text-xs font-bold">{letter.transliteration}</span>
                     {mastered && <CheckCircle2 className="w-3.5 h-3.5 text-[#2DD4BF]" />}
+                    {!letter.unlocked && (
+                      <Lock className="w-3 h-3 text-[#94A3B8]" aria-hidden="true" />
+                    )}
                     {errCount > 0 && !mastered && (
                       <span className="text-[10px] font-bold text-[#FB923C]">×{errCount}</span>
                     )}
@@ -510,7 +571,7 @@ export const WritingStudio: React.FC<WritingStudioProps> = ({
 
             <WritingCanvas
               key={`${reviewRound}-${queueIndex}-${activeLetter.id}`}
-              letter={activeLetter.arabic}
+              letter={activeLetter.tracingChar}
               letterName={`${activeLetter.transliteration} (${activeLetter.arabic})`}
               modelStyle={modelStyle}
               externalHintActive={hintSecondsLeft > 0}

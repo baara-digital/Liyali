@@ -10,7 +10,17 @@ export const LETTER_DOT_SPECS: Record<string, LetterDotSpec> = {
   'ب': { expectedAbove: 0, expectedBelow: 1 },
   'ت': { expectedAbove: 2, expectedBelow: 0 },
   'ث': { expectedAbove: 3, expectedBelow: 0 },
+  'خ': { expectedAbove: 1, expectedBelow: 0 },
+  'ذ': { expectedAbove: 1, expectedBelow: 0 },
+  'ز': { expectedAbove: 1, expectedBelow: 0 },
+  'ش': { expectedAbove: 3, expectedBelow: 0 },
+  'ض': { expectedAbove: 1, expectedBelow: 0 },
+  'ظ': { expectedAbove: 1, expectedBelow: 0 },
+  'غ': { expectedAbove: 1, expectedBelow: 0 },
+  'ف': { expectedAbove: 1, expectedBelow: 0 },
+  'ق': { expectedAbove: 2, expectedBelow: 0 },
   'ن': { expectedAbove: 1, expectedBelow: 0 },
+  'ي': { expectedAbove: 0, expectedBelow: 2 },
 };
 
 export interface TracingEvaluationInput {

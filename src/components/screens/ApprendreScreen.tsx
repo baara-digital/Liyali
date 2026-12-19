@@ -9,24 +9,32 @@ import {
   BookOpen,
   Volume2,
   PenTool,
+  Check,
+  Lock,
   X,
 } from 'lucide-react';
 import {
   LEARNING_ITEMS,
-  PROLOGUE_QUIZ,
-  ALADIN_QUIZ,
   QuizQuestion,
 } from '../../data/content';
 import { ILLUSTRATIONS } from '../../data/illustrations';
 import {
   computeRank,
-  createQuizSession,
   PlayerState,
   PowerId,
   QuizSessionState,
   stepQuizSession,
 } from '../../game/engine';
-import { OASIS_VOWELS_QUIZ, resolveLearningPath } from '../../game/learningPath';
+import {
+  ALL_ARABIC_LETTERS,
+  ALPHABET_MAPS,
+  AlphabetMapId,
+  PathChapterId,
+  ResolvedPathStage,
+  resolveAlphabetMapSummaries,
+  resolveLearningPath,
+} from '../../game/learningPath';
+import { getLockedStageNotice } from '../../game/lessonPhases';
 import { getArabicSpeechStatus, speakArabic, SpeechStatus } from '../../utils/speech';
 import { AudioPlayButton } from '../ui/AudioPlayButton';
 import { ProgressiveImage } from '../ui/ProgressiveImage';
@@ -40,11 +48,11 @@ export type LearnSubTab = 'lecons' | 'prononciation' | 'ecriture';
 interface ApprendreScreenProps {
   state: PlayerState;
   initialSubTab?: LearnSubTab;
-  initialChapter?: 'prologue' | 'aladin_1';
   onToggleReadingHints: () => void;
   onMarkTraced: (letterId: string) => void;
   onCreditMastery: (itemIds: string[]) => void;
   onCompletePathStage: (stageId: string, itemIds: string[]) => void;
+  onFailPathStage: (stageId: string) => void;
   onRewardCoins: (amount: number, reason: string) => void;
   onRewardReviewCoin: (amount: number, reason: string) => { awarded: number; dailyEarned: number };
   onUsePower: (powerId: PowerId) => boolean;
@@ -59,11 +67,11 @@ interface ApprendreScreenProps {
 export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
   state,
   initialSubTab = 'lecons',
-  initialChapter = 'prologue',
   onToggleReadingHints,
   onMarkTraced,
   onCreditMastery,
   onCompletePathStage,
+  onFailPathStage,
   onRewardCoins,
   onRewardReviewCoin,
   onUsePower,
@@ -75,10 +83,28 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
   onStageRewardCelebration,
 }) => {
   const [subTab, setSubTab] = useState<LearnSubTab>(initialSubTab);
-  const [lessonChapter, setLessonChapter] = useState<'prologue' | 'aladin_1'>(initialChapter);
+  const [lessonTrack, setLessonTrack] = useState<'alphabet' | 'aladin_1'>('alphabet');
+  const alphabetMaps = resolveAlphabetMapSummaries(state);
+  const [selectedAlphabetMapId, setSelectedAlphabetMapId] = useState<AlphabetMapId>(() => {
+    const initialMaps = resolveAlphabetMapSummaries(state);
+    return (
+      initialMaps.find((m) => m.status === 'active')?.id ??
+      initialMaps[initialMaps.length - 1]?.id ??
+      'alpha_1'
+    );
+  });
+  const [lockedMapNotice, setLockedMapNotice] = useState<string | null>(null);
   const [isInStageExercise, setIsInStageExercise] = useState(false);
+
+  const activeChapterId: PathChapterId =
+    lessonTrack === 'aladin_1' ? 'aladin_1' : selectedAlphabetMapId;
+  const activeMapMeta =
+    lessonTrack === 'alphabet'
+      ? alphabetMaps.find((m) => m.id === selectedAlphabetMapId)
+      : undefined;
+
   const [selectedStageId, setSelectedStageId] = useState<string>(() => {
-    const resolved = resolveLearningPath(initialChapter, state);
+    const resolved = resolveLearningPath(activeChapterId, state);
     return (
       resolved.find((s) => s.status === 'active')?.id ??
       resolved[resolved.length - 1]?.id ??
@@ -91,6 +117,14 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
 
   // Quiz state
   const [activeQuizId, setActiveQuizId] = useState<'prologue_quiz' | 'aladin_1_quiz' | null>(null);
+  const [activeQuizContext, setActiveQuizContext] = useState<{
+    stageId?: string;
+    stageItemIds?: string[];
+    title: string;
+    nextAlphabetMapId?: AlphabetMapId;
+    isPrologueStep1?: boolean;
+    isAladin?: boolean;
+  } | null>(null);
   const [quizSession, setQuizSession] = useState<QuizSessionState | null>(null);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [quizFeedback, setQuizFeedback] = useState<{
@@ -102,15 +136,15 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
   const [quizRewardSummary, setQuizRewardSummary] = useState<{
     quizId: 'prologue_quiz' | 'aladin_1_quiz';
     mistakes: number;
+    coinsEarned: number;
+    nextAlphabetMapId?: AlphabetMapId;
+    completedTitle?: string;
+    isPrologueStep1?: boolean;
+    isAladin?: boolean;
   } | null>(null);
 
   useEffect(() => {
-    const refreshVoices = () => setSpeechStatus(getArabicSpeechStatus());
-    refreshVoices();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
-      return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
-    }
+    setSpeechStatus(getArabicSpeechStatus());
   }, []);
 
   const handleSpeechFeedback = (status: SpeechStatus) => {
@@ -122,26 +156,6 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
     }
   };
 
-  const [activeQuizTitle, setActiveQuizTitle] = useState<string | null>(null);
-
-  const startQuiz = (quizId: 'prologue_quiz' | 'aladin_1_quiz', useOasisQuiz = false) => {
-    const questions = useOasisQuiz
-      ? OASIS_VOWELS_QUIZ
-      : quizId === 'prologue_quiz'
-      ? PROLOGUE_QUIZ
-      : ALADIN_QUIZ;
-    setActiveQuizId(quizId);
-    setActiveQuizTitle(
-      useOasisQuiz ? 'Oasis finale · 6 lettres, voyelles courtes & mots' : null
-    );
-    setQuizSession(createQuizSession(questions));
-    setSelectedOption(null);
-    setQuizFeedback(null);
-    setRevealedEyeForQ({});
-    setRevealedTongueForQ({});
-    setQuizRewardSummary(null);
-  };
-
   const currentQuestion: QuizQuestion | null =
     quizSession && !quizSession.finished ? quizSession.queue[0] ?? null : null;
 
@@ -150,7 +164,9 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
     setSelectedOption(optionId);
     const isCorrect = optionId === currentQuestion.correctOptionId;
     if (isCorrect) {
-      onCreditMastery(currentQuestion.targetItemIds);
+      if (currentQuestion.targetItemIds.length > 0) {
+        onCreditMastery(currentQuestion.targetItemIds);
+      }
       setQuizFeedback({
         correct: true,
         message: currentQuestion.explanation,
@@ -168,10 +184,42 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
     if (currentQuestion.traceLetterId) {
       onMarkTraced(currentQuestion.traceLetterId);
     }
-    onCreditMastery(currentQuestion.targetItemIds);
+    if (currentQuestion.targetItemIds.length > 0) {
+      onCreditMastery(currentQuestion.targetItemIds);
+    }
     setQuizFeedback({
       correct: true,
       message: currentQuestion.explanation,
+    });
+  };
+
+  const finishStageOrLegacyQuiz = (mistakes: number) => {
+    if (!activeQuizId) return;
+    const ctx = activeQuizContext;
+
+    if (ctx?.stageId) {
+      onCompletePathStage(ctx.stageId, ctx.stageItemIds ?? []);
+    }
+
+    let coinsEarned = 8;
+    if (ctx?.isAladin || ctx?.isPrologueStep1 || !ctx?.stageId) {
+      const alreadyDone = state.completedQuizzes.includes(activeQuizId);
+      coinsEarned = alreadyDone ? 4 : 10;
+      onCompleteQuiz(activeQuizId);
+    } else {
+      const alreadyDone = ctx.stageId ? state.completedPathStages.includes(ctx.stageId) : false;
+      coinsEarned = alreadyDone ? 3 : 8;
+      onRewardCoins(coinsEarned, `${ctx.title} réussi !`);
+    }
+
+    setQuizRewardSummary({
+      quizId: activeQuizId,
+      mistakes,
+      coinsEarned,
+      nextAlphabetMapId: ctx?.nextAlphabetMapId,
+      completedTitle: ctx?.title,
+      isPrologueStep1: ctx?.isPrologueStep1,
+      isAladin: ctx?.isAladin,
     });
   };
 
@@ -182,11 +230,7 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
     setSelectedOption(null);
     setQuizFeedback(null);
     if (nextSession.finished) {
-      onCompleteQuiz(activeQuizId);
-      setQuizRewardSummary({
-        quizId: activeQuizId,
-        mistakes: nextSession.mistakesCount,
-      });
+      finishStageOrLegacyQuiz(nextSession.mistakesCount);
     }
   };
 
@@ -198,24 +242,49 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
     setQuizFeedback(null);
 
     if (nextSession.finished) {
-      onCompleteQuiz(activeQuizId);
-      setQuizRewardSummary({
-        quizId: activeQuizId,
-        mistakes: nextSession.mistakesCount,
-      });
+      finishStageOrLegacyQuiz(nextSession.mistakesCount);
     }
   };
 
-  const pathStages = resolveLearningPath(lessonChapter, state);
+  const pathStages = resolveLearningPath(activeChapterId, state);
 
-  const handleSelectChapter = (chapter: 'prologue' | 'aladin_1') => {
-    setLessonChapter(chapter);
-    const resolved = resolveLearningPath(chapter, state);
+  const handleSelectAlphabetMap = (mapId: AlphabetMapId, status: 'completed' | 'active' | 'locked') => {
+    setLessonTrack('alphabet');
+    setSelectedAlphabetMapId(mapId);
+    const resolved = resolveLearningPath(mapId, state);
     setSelectedStageId(
       resolved.find((s) => s.status === 'active')?.id ??
         resolved[resolved.length - 1]?.id ??
         resolved[0].id
     );
+    if (status === 'locked') {
+      const idx = ALPHABET_MAPS.findIndex((m) => m.id === mapId);
+      const prevFinalStageId = idx > 0 ? `${ALPHABET_MAPS[idx - 1].id}_5` : undefined;
+      const customMsg = getLockedStageNotice(prevFinalStageId, state);
+      setLockedMapNotice(
+        (state.insufficientHeartsStages ?? []).includes(prevFinalStageId ?? '')
+          ? `Aperçu visuel · ${customMsg}`
+          : "Aperçu visuel · Valide d'abord l'étape précédente pour jouer ce parcours."
+      );
+    } else {
+      setLockedMapNotice(null);
+    }
+  };
+
+  const handleStageExamPassed = (stage: ResolvedPathStage, heartsRemaining: number) => {
+    if (stage.id === 'alpha_1_5' || stage.id === 'prologue_5') {
+      onCompleteQuiz('prologue_quiz');
+      return;
+    }
+    if (stage.id === 'aladin_1_5') {
+      onCompleteQuiz('aladin_1_quiz');
+      return;
+    }
+    if (stage.levelNumber === 5) {
+      const alreadyDone = state.completedPathStages.includes(stage.id);
+      const coinsEarned = alreadyDone ? 3 : 8;
+      onRewardCoins(coinsEarned, `${stage.finalQuizTitle ?? stage.title} (${heartsRemaining}/3 cœurs)`);
+    }
   };
 
   const handleSpeakQuick = (text: string, slow = false) => {
@@ -279,19 +348,27 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                   Récompense des Mille et une nuits
                 </span>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FDE68A]">
-                  Quiz réussi !
+                  {quizRewardSummary.completedTitle
+                    ? `${quizRewardSummary.completedTitle} validé !`
+                    : 'Quiz réussi !'}
                 </h2>
                 <p className="text-sm text-[#E2D9C5] max-w-md mx-auto">
-                  {quizRewardSummary.quizId === 'prologue_quiz'
-                    ? 'Les 5 premières clés s’illuminent. Tu débloques le pouvoir « Œil du lecteur » (3 utilisations) !'
-                    : 'Tu parles déjà comme un habitué de l’oasis ! Tu débloques le pouvoir « Langue d’or » (3 utilisations) !'}
+                  {quizRewardSummary.isPrologueStep1
+                    ? 'Étape 1 (Oasis) réussie ! Tu débloques le pouvoir « Œil du lecteur » et l’Étape 2 : les Dunes !'
+                    : quizRewardSummary.isAladin
+                    ? 'Tu parles déjà comme un habitué de l’oasis ! Tu débloques le pouvoir « Langue d’or » (3 utilisations) !'
+                    : quizRewardSummary.nextAlphabetMapId
+                    ? 'Bravo ! Tu maîtrises ces lettres et voyelles courtes : la carte suivante est maintenant débloquée.'
+                    : 'Félicitations ! Tu as complété les 28 lettres de l’alphabet arabe et leurs voyelles courtes !'}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-lg mx-auto">
                 <div className="rounded-2xl bg-[#090D24]/85 border border-[#F5C542]/40 p-3 flex flex-col items-center">
                   <GameIcon name="coin" className="w-7 h-7 mb-1" />
-                  <p className="font-display text-lg font-bold text-[#F5C542]">+10</p>
+                  <p className="font-display text-lg font-bold text-[#F5C542]">
+                    +{quizRewardSummary.coinsEarned}
+                  </p>
                   <p className="text-xs font-semibold text-[#EFE0BA]">Pièces d&apos;or</p>
                 </div>
                 <div className="rounded-2xl bg-[#090D24]/85 border border-[#FB923C]/40 p-3 flex flex-col items-center">
@@ -304,22 +381,55 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                     name={quizRewardSummary.quizId === 'prologue_quiz' ? 'eye' : 'tongue'}
                     className="w-7 h-7 mb-1"
                   />
-                  <p className="font-display text-lg font-bold text-[#2DD4BF]">3/3</p>
-                  <p className="text-xs font-semibold text-[#CCFBF1]">Pouvoirs rechargés</p>
+                  <p className="font-display text-lg font-bold text-[#2DD4BF]">
+                    {quizRewardSummary.nextAlphabetMapId ? 'Étape +1' : '28/28'}
+                  </p>
+                  <p className="text-xs font-semibold text-[#CCFBF1]">
+                    {quizRewardSummary.nextAlphabetMapId
+                      ? 'Nouvelle carte ouverte'
+                      : 'Alphabet maîtrisé'}
+                  </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveQuizId(null);
-                  setQuizSession(null);
-                  setIsInStageExercise(false);
-                }}
-                className="min-h-[48px] px-8 py-3 rounded-2xl gold-cta font-display font-bold text-sm cursor-pointer"
-              >
-                Continuer
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {quizRewardSummary.nextAlphabetMapId && (
+                  <button
+                    type="button"
+                    data-testid="advance-next-alphabet-map-btn"
+                    onClick={() => {
+                      const nextId = quizRewardSummary.nextAlphabetMapId!;
+                      setLessonTrack('alphabet');
+                      setSelectedAlphabetMapId(nextId);
+                      const nextStages = resolveLearningPath(nextId, state);
+                      setSelectedStageId(nextStages[0]?.id ?? `${nextId}_1`);
+                      setActiveQuizId(null);
+                      setActiveQuizContext(null);
+                      setQuizSession(null);
+                      setIsInStageExercise(false);
+                    }}
+                    className="min-h-[48px] px-7 py-3 rounded-2xl gold-cta font-display font-bold text-sm cursor-pointer"
+                  >
+                    Passer à l&apos;Étape suivante
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveQuizId(null);
+                    setActiveQuizContext(null);
+                    setQuizSession(null);
+                    setIsInStageExercise(false);
+                  }}
+                  className={`min-h-[48px] px-7 py-3 rounded-2xl font-display font-bold text-sm cursor-pointer ${
+                    quizRewardSummary.nextAlphabetMapId
+                      ? 'border border-[#F5C542]/40 bg-[#12163D] text-[#FDE68A]'
+                      : 'gold-cta'
+                  }`}
+                >
+                  Retour au parcours
+                </button>
+              </div>
             </div>
           </div>
         ) : currentQuestion ? (
@@ -344,11 +454,10 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
               />
               <div className="relative z-10 h-full px-5 flex items-center justify-between gap-2">
                 <p className="text-xs sm:text-sm font-extrabold text-[#FDE68A]">
-                  {activeQuizTitle
-                    ? activeQuizTitle
-                    : activeQuizId === 'prologue_quiz'
-                    ? 'Quiz de maîtrise · Les 5 premières clés'
-                    : 'Quiz final · Le marché de l’oasis'}
+                  {activeQuizContext?.title ??
+                    (activeQuizId === 'prologue_quiz'
+                      ? 'Quiz de maîtrise · Les 5 premières clés'
+                      : 'Quiz final · Le marché de l’oasis')}
                 </p>
                 <span className="text-xs font-bold text-[#2DD4BF] tabular-nums">
                   {quizSession.queue.length} restante{quizSession.queue.length > 1 ? 's' : ''}
@@ -628,9 +737,8 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
             <p className="truncate sm:whitespace-normal">
-              {!speechStatus.supported
-                ? "Lecture audio indisponible sur ce navigateur. Utilise la transcription latine."
-                : "Aucune voix arabe disponible sur cet appareil. Utilise la transcription latine."}
+              {speechStatus.errorMessage ||
+                'Lecture audio indisponible pour le moment. Réessaie dans un instant.'}
             </p>
           </div>
           <button
@@ -646,96 +754,133 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
 
       {/* SUB-TAB 1: LEÇONS */}
       {subTab === 'lecons' && (
-        <div className="space-y-3 sm:space-y-5">
-          {/* Illustrated Chapter Selector Cards (hidden inside dedicated stage exercise) */}
+        <div className="space-y-3 sm:space-y-4">
+          {/* 5-Step Alphabet Map Selector Strip (100% focused on the alphabet curriculum) */}
           {!isInStageExercise && (
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <button
-                type="button"
-                onClick={() => handleSelectChapter('prologue')}
-                aria-pressed={lessonChapter === 'prologue'}
-                className={`group relative overflow-hidden rounded-2xl border-2 text-left transition cursor-pointer h-[72px] sm:h-32 ${
-                  lessonChapter === 'prologue'
-                    ? 'border-[#F5C542] shadow-[0_0_24px_rgba(245,197,66,0.22)]'
-                    : 'border-white/15 hover:border-[#F5C542]/50'
-                }`}
-              >
-                <ProgressiveImage
-                  src={ILLUSTRATIONS.sheherazadePalace}
-                  alt="Illustration du Prologue avec Shéhérazade"
-                  priority
-                  className="absolute inset-0 w-full h-full"
-                  imgClassName="w-full h-full object-cover object-[50%_18%] group-hover:scale-105 transition-transform duration-500"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-r from-[#090D24]/92 via-[#090D24]/72 to-[#090D24]/30"
-                />
-                <div className="relative z-10 h-full p-2.5 sm:p-4 flex flex-col justify-end">
-                  <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#2DD4BF]">
-                    Prologue
-                  </span>
-                  <span className="font-display text-xs sm:text-base font-bold text-[#FDE68A] leading-tight">
-                    6 lettres &amp; voyelles
-                  </span>
-                  <span className="hidden sm:inline text-[11px] text-[#E2D9C5] mt-0.5">
-                    Fatha, Kasra, Damma &amp; Oasis finale
-                  </span>
-                </div>
-              </button>
+            <div className="mx-auto max-w-xl space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#2DD4BF]">
+                  Parcours de l&apos;alphabet · ا à ي
+                </p>
+                <span className="text-xs font-bold text-[#FDE68A] tabular-nums">
+                  {alphabetMaps.filter((m) => m.status === 'completed').length}/5 étapes validées
+                </span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleSelectChapter('aladin_1')}
-                aria-pressed={lessonChapter === 'aladin_1'}
-                className={`group relative overflow-hidden rounded-2xl border-2 text-left transition cursor-pointer h-[72px] sm:h-32 ${
-                  lessonChapter === 'aladin_1'
-                    ? 'border-[#F5C542] shadow-[0_0_24px_rgba(245,197,66,0.22)]'
-                    : 'border-white/15 hover:border-[#F5C542]/50'
-                }`}
+              <div
+                data-testid="alphabet-maps-strip"
+                role="tablist"
+                aria-label="Les 5 étapes de l'alphabet arabe"
+                className="grid grid-cols-5 gap-1 sm:gap-2"
               >
-                <ProgressiveImage
-                  src={ILLUSTRATIONS.comicP1}
-                  alt="Illustration de l'oasis du Chapitre 1"
-                  priority
-                  className="absolute inset-0 w-full h-full"
-                  imgClassName="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-                />
+                {alphabetMaps.map((map) => {
+                  const isCurrent = selectedAlphabetMapId === map.id;
+                  const isCompleted = map.status === 'completed';
+                  const isLocked = map.status === 'locked';
+                  return (
+                    <button
+                      key={map.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isCurrent}
+                      data-testid={`alphabet-map-${map.stepNumber}`}
+                      data-map-status={map.status}
+                      onClick={() => handleSelectAlphabetMap(map.id, map.status)}
+                      className={`rounded-2xl border px-1.5 py-2 text-center transition flex flex-col items-center justify-between gap-0.5 min-w-0 cursor-pointer ${
+                        isCurrent
+                          ? 'border-[#F5C542] bg-[#1D1746] text-[#FDE68A] shadow-[0_0_16px_rgba(245,197,66,0.28)]'
+                          : isCompleted
+                          ? 'border-[#10B981]/55 bg-[#072C25]/85 text-[#D1FAE5] hover:border-[#F5C542]'
+                          : isLocked
+                          ? 'border-white/20 bg-[#0D122C] text-[#CBD5E1] hover:border-[#F5C542]/55'
+                          : 'border-[#F5C542]/45 bg-[#12163D] text-[#F8F4E8] hover:border-[#F5C542]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-extrabold leading-none">
+                        <span>{map.stepNumber}</span>
+                        {isCompleted ? (
+                          <Check className="w-3 h-3 text-[#34D399]" aria-hidden="true" />
+                        ) : isLocked ? (
+                          <Lock className="w-2.5 h-2.5 text-[#94A3B8]" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="w-2.5 h-2.5 text-[#F5C542]" aria-hidden="true" />
+                        )}
+                      </div>
+                      <span className="text-[10px] sm:text-xs font-bold leading-tight truncate w-full">
+                        {map.shortName}
+                      </span>
+                      <span
+                        className="font-arabic text-xs sm:text-sm leading-none text-[#FDE68A]/90 truncate w-full"
+                        lang="ar"
+                      >
+                        {map.compactRange}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {lockedMapNotice && (
                 <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-r from-[#090D24]/92 via-[#090D24]/72 to-[#090D24]/30"
-                />
-                <div className="relative z-10 h-full p-2.5 sm:p-4 flex flex-col justify-end">
-                  <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#FB923C]">
-                    Conte 1 · Aladin
-                  </span>
-                  <span className="font-display text-xs sm:text-base font-bold text-[#FDE68A] leading-tight">
-                    Le marché de l’oasis
-                  </span>
-                  <span className="hidden sm:inline text-[11px] text-[#E2D9C5] mt-0.5">
-                    5 salutations &amp; réponses
-                  </span>
+                  role="status"
+                  data-testid="alphabet-preview-notice"
+                  className="rounded-xl border border-[#F5C542]/35 bg-[#12163D]/90 px-3 py-1.5 text-xs font-semibold text-[#FDE68A] flex items-center justify-between gap-2"
+                >
+                  <span>{lockedMapNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLockedMapNotice(null)}
+                    aria-label="Fermer l'avis d'aperçu"
+                    className="text-[#FDE68A]/80 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              </button>
+              )}
             </div>
           )}
 
-          {/* Winding Duolingo-style Desert Learning Path (5 stages in zigzag) */}
-          <DesertLearningPath
-            chapterId={lessonChapter}
-            stages={pathStages}
-            selectedStageId={selectedStageId}
-            onSelectStage={setSelectedStageId}
-            state={state}
-            onSpeak={handleSpeakQuick}
-            onSpeechStatus={handleSpeechFeedback}
-            onMarkTraced={onMarkTraced}
-            onCreditMastery={onCreditMastery}
-            onCompleteStage={onCompletePathStage}
-            onStartQuiz={startQuiz}
-            onExerciseOpenChange={setIsInStageExercise}
-            onStageRewardCelebration={onStageRewardCelebration}
-          />
+          {/* Winding Duolingo-style Desert Learning Path (5 levels per map in zigzag) */}
+          {(() => {
+            const currentMapIdx =
+              lessonTrack === 'alphabet'
+                ? ALPHABET_MAPS.findIndex((m) => m.id === selectedAlphabetMapId)
+                : -1;
+            const nextMap =
+              currentMapIdx >= 0 && currentMapIdx + 1 < ALPHABET_MAPS.length
+                ? ALPHABET_MAPS[currentMapIdx + 1]
+                : null;
+            return (
+              <DesertLearningPath
+                chapterId={activeChapterId}
+                alphabetMapMeta={activeMapMeta}
+                stages={pathStages}
+                selectedStageId={selectedStageId}
+                onSelectStage={setSelectedStageId}
+                state={state}
+                onSpeak={handleSpeakQuick}
+                onSpeechStatus={handleSpeechFeedback}
+                onMarkTraced={onMarkTraced}
+                onCreditMastery={onCreditMastery}
+                onCompleteStage={onCompletePathStage}
+                onFailStageExam={onFailPathStage}
+                onCompleteStageExamPassed={handleStageExamPassed}
+                nextAlphabetMapLabel={nextMap ? `${nextMap.name}` : undefined}
+                onAdvanceToNextMap={
+                  nextMap
+                    ? () => {
+                        setLessonTrack('alphabet');
+                        setSelectedAlphabetMapId(nextMap.id);
+                        const nextStages = resolveLearningPath(nextMap.id, state);
+                        setSelectedStageId(nextStages[0]?.id ?? `${nextMap.id}_1`);
+                      }
+                    : undefined
+                }
+                onExerciseOpenChange={setIsInStageExercise}
+                onStageRewardCelebration={onStageRewardCelebration}
+              />
+            );
+          })()}
         </div>
       )}
 
@@ -747,36 +892,78 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
               Atelier de prononciation (ar-SA)
             </h2>
             <p className="text-xs sm:text-sm text-[#D6CEBA] mt-1">
-              Réécoute chaque lettre, mot et expression avec les voyelles courtes (harakat), à vitesse normale ou lente.
+              Réécoute les 28 lettres de l’alphabet arabe ainsi que les mots et salutations du souk, à vitesse normale ou lente.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {LEARNING_ITEMS.map((item) => (
-              <div
-                key={item.id}
-                className="arabesque-panel rounded-2xl p-4 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="font-arabic text-3xl text-[#FDE68A] leading-normal" lang="ar">
-                    {item.arabicVocalized}
-                  </p>
-                  {state.showReadingHints && (
-                    <p className="text-xs font-bold text-[#2DD4BF]">
-                      {item.transliteration} ·{' '}
-                      <span className="font-normal text-[#B8B2C8]">{item.shortVowelsHint}</span>
-                    </p>
-                  )}
-                  <p className="text-xs text-[#E2D9C5]">{item.frenchMeaning}</p>
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#2DD4BF] px-1">
+              Les 28 lettres de l’alphabet
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {ALL_ARABIC_LETTERS.map((letter) => (
+                <div
+                  key={letter.key}
+                  className="arabesque-panel rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="font-arabic text-3xl text-[#FDE68A] leading-none w-9 text-center shrink-0"
+                      lang="ar"
+                    >
+                      {letter.displayArabic ?? letter.arabic}
+                    </span>
+                    <div className="min-w-0">
+                      {state.showReadingHints && (
+                        <p className="text-xs font-bold text-[#2DD4BF] truncate">
+                          {letter.name} · son « {letter.sound} »
+                        </p>
+                      )}
+                      <p className="text-[11px] text-[#E2D9C5] truncate">{letter.description}</p>
+                    </div>
+                  </div>
+                  <AudioPlayButton
+                    speechText={letter.speechName}
+                    label={letter.name}
+                    compact
+                    onSpeechStatus={handleSpeechFeedback}
+                  />
                 </div>
-                <AudioPlayButton
-                  speechText={item.speechText}
-                  label={item.transliteration}
-                  compact
-                  onSpeechStatus={handleSpeechFeedback}
-                />
-              </div>
-            ))}
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2.5 pt-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#F5C542] px-1">
+              Mots et salutations des contes
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {LEARNING_ITEMS.filter((item) => item.kind !== 'letter').map((item) => (
+                <div
+                  key={item.id}
+                  className="arabesque-panel rounded-2xl p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-arabic text-3xl text-[#FDE68A] leading-normal" lang="ar">
+                      {item.arabicVocalized}
+                    </p>
+                    {state.showReadingHints && (
+                      <p className="text-xs font-bold text-[#2DD4BF]">
+                        {item.transliteration} ·{' '}
+                        <span className="font-normal text-[#B8B2C8]">{item.shortVowelsHint}</span>
+                      </p>
+                    )}
+                    <p className="text-xs text-[#E2D9C5]">{item.frenchMeaning}</p>
+                  </div>
+                  <AudioPlayButton
+                    speechText={item.speechText}
+                    label={item.transliteration}
+                    compact
+                    onSpeechStatus={handleSpeechFeedback}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronRight,
+  Cloud,
   Eye,
   Lock,
   Music,
@@ -14,6 +15,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import type { CloudAuthUser, CloudSyncStatus } from '../../services/firebaseSync';
 import { SHOP_ITEMS } from '../../data/content';
 import { getWonderChestArtifacts } from '../../game/artifacts';
 import { computeRank, PlayerState, RANK_THRESHOLDS, RankName } from '../../game/engine';
@@ -22,12 +24,15 @@ import {
   playSoundEffect,
   saveSoundSettings,
   SoundSettings,
+  subscribeSoundSettings,
   syncAmbientMusic,
 } from '../../utils/soundSettings';
 import { speakArabic } from '../../utils/speech';
+import { SpeakerIcon } from '../ui/SpeakerIcon';
 import { ShopItemIcon } from '../art/CharacterPortraits';
 import { GameIcon, HeroPortrait, RankMedallion } from '../art/GameAssets';
 import { AvatarPickerModal } from '../ui/AvatarPickerModal';
+import { PWAInstallControl } from '../ui/PWAInstallControl';
 
 type HeroSubModal = 'treasure' | 'shop' | 'settings' | null;
 
@@ -37,6 +42,9 @@ interface MonHerosScreenProps {
   onToggleEquip: (itemId: string) => void;
   onUpdateHeroProfile?: (updates: { avatarId?: string; name?: string }) => void;
   onToggleReadingHints?: () => void;
+  onOpenCloudSync?: () => void;
+  cloudUser?: CloudAuthUser | null;
+  cloudSyncStatus?: CloudSyncStatus;
 }
 
 const SHORT_RANK_LABELS: Record<RankName, string> = {
@@ -53,6 +61,9 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
   onToggleEquip,
   onUpdateHeroProfile,
   onToggleReadingHints,
+  onOpenCloudSync,
+  cloudUser,
+  cloudSyncStatus = 'unconfigured',
 }) => {
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [activeModal, setActiveModal] = useState<HeroSubModal>(null);
@@ -61,6 +72,12 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
   const rankInfo = computeRank(state);
   const wonderChestItems = useMemo(() => getWonderChestArtifacts(state), [state]);
   const unlockedChestCount = wonderChestItems.filter((item) => item.unlocked).length;
+
+  useEffect(() => {
+    return subscribeSoundSettings((next) => {
+      setSoundSettings(next);
+    });
+  }, []);
 
   useEffect(() => {
     if (!activeModal) return;
@@ -172,6 +189,42 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
             </button>
           )}
         </div>
+
+        {onOpenCloudSync && (
+          <div className="mt-3 pt-3 border-t border-[#F5C542]/15 space-y-2">
+            <button
+              type="button"
+              data-testid="profile-cloud-sync-btn"
+              onClick={onOpenCloudSync}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#2DD4BF]/30 bg-[#091826]/85 hover:border-[#2DD4BF]/70 hover:bg-[#0F2C3D]/75 transition flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-4 h-4 text-[#2DD4BF] shrink-0" />
+                <span className="text-xs font-bold text-[#CCFBF1] truncate">
+                  {cloudUser
+                    ? `Compte synchronisé · ${cloudUser.email || cloudUser.displayName || 'Layali'}`
+                    : 'Sauvegarder / Synchroniser mon compte'}
+                </span>
+              </span>
+              <span
+                className={`text-[11px] font-bold shrink-0 ${
+                  cloudUser && cloudSyncStatus === 'synced'
+                    ? 'text-[#34D399]'
+                    : cloudUser && cloudSyncStatus === 'syncing'
+                    ? 'text-[#FDE68A]'
+                    : 'text-[#99F6E4]'
+                }`}
+              >
+                {cloudUser
+                  ? cloudSyncStatus === 'syncing'
+                    ? 'En cours…'
+                    : 'Actif'
+                  : 'Local'}
+              </span>
+            </button>
+            <PWAInstallControl variant="card" />
+          </div>
+        )}
       </section>
 
       {onUpdateHeroProfile && (
@@ -528,7 +581,7 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#F8F4E8]">Musique d&apos;ambiance</p>
                   <p className="text-xs text-[#B8B2C8]">
-                    Mélodie nocturne douce pendant les leçons
+                    Musique orientale douce adaptée à chaque écran
                   </p>
                 </div>
               </div>
@@ -615,7 +668,7 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
                   onClick={() => speakArabic('مَرْحَبًا', { slow: false })}
                   className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2DD4BF]/40 bg-[#0F2C3D] text-xs font-bold text-[#CCFBF1] inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Volume2 className="w-3.5 h-3.5" />
+                  <SpeakerIcon speechText="مَرْحَبًا" className="w-3.5 h-3.5 shrink-0" />
                   <span>Tester la voix arabe</span>
                 </button>
               </div>
@@ -650,6 +703,9 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Installer l'application (PWA) */}
+            <PWAInstallControl variant="settings" />
           </div>
         )}
     </div>
