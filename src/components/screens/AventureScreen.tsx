@@ -592,6 +592,19 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
     const chapterDone = state.completedChapters.includes('aladin_1');
     return (
       <div className="space-y-5">
+        <div
+          data-testid="aventure-sheherazade-welcome"
+          className="parchment-card rounded-3xl p-5 flex items-start gap-3.5"
+        >
+          <SheherazadePortrait className="w-14 h-14 shrink-0" />
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold text-[#8C5A14]">Astuce de lecture</p>
+            <p className="text-sm text-[#2A190E]">
+              Touche l&apos;écran ou le bouton <strong>Suite</strong> pour faire apparaître la case suivante. Touche n&apos;importe quelle bulle arabe pour révéler sa traduction française !
+            </p>
+          </div>
+        </div>
+
         {/* Chapitre 1 */}
         <MarketBackdrop>
           <div className="p-5 sm:p-8 min-h-[260px] flex items-end justify-between gap-4">
@@ -1241,16 +1254,6 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
             )}
           </div>
         </section>
-
-        <div className="parchment-card rounded-3xl p-5 flex items-start gap-3.5">
-          <SheherazadePortrait className="w-14 h-14 shrink-0" />
-          <div className="space-y-1">
-            <p className="text-xs font-extrabold text-[#8C5A14]">Astuce de lecture</p>
-            <p className="text-sm text-[#2A190E]">
-              Touche l&apos;écran ou le bouton <strong>Suite</strong> pour faire apparaître la case suivante. Touche n&apos;importe quelle bulle arabe pour révéler sa traduction française !
-            </p>
-          </div>
-        </div>
       </div>
     );
   }
@@ -3334,6 +3337,9 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
     // Choice Panels (Case 4 & Case 7)
     if (def.choices && def.choicePrompt) {
       const selectedChoice = panelId === 'p4' ? comic.sellerChoice : comic.strangerChoice;
+      const chosenOption = def.choices.find((c) => c.id === selectedChoice) ?? null;
+      const isCorrectPicked = Boolean(chosenOption?.isCorrect);
+
       return (
         <div className="bg-[#120E28]">
           <ComicPanelArtwork
@@ -3341,16 +3347,16 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
             hero={state.hero}
             equippedItems={state.equippedShopItems}
           />
-          <div className="p-3.5 sm:p-4 space-y-3 border-t border-[#F5C542]/35 bg-gradient-to-b from-[#13102B] to-[#0B0D22]">
-            <div className="flex items-center gap-3.5 rounded-2xl bg-[#090D24]/75 border border-[#F5C542]/25 p-2.5 sm:p-3">
+          <div className="p-3 sm:p-4 space-y-2 border-t border-[#F5C542]/35 bg-gradient-to-b from-[#13102B] to-[#0B0D22]">
+            <div className="flex items-center gap-3 rounded-2xl bg-[#090D24]/75 border border-[#F5C542]/25 p-2 sm:p-2.5">
               <HeroPortrait
                 avatarId={state.hero.avatarId}
-                className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 border-2 border-[#F5C542]/80 shadow-[0_0_16px_rgba(245,197,66,0.28)]"
+                className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 border-2 border-[#F5C542]/80 shadow-[0_0_14px_rgba(245,197,66,0.28)]"
               />
-              <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex-1 min-w-0 space-y-0.5">
                 <p
                   data-testid={`choice-hero-name-${panelId}`}
-                  className="text-sm sm:text-base font-extrabold text-[#2DD4BF] truncate"
+                  className="text-xs sm:text-base font-extrabold text-[#2DD4BF] truncate"
                 >
                   {state.hero.name}
                 </p>
@@ -3359,7 +3365,7 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-2.5">
+            <div className="grid grid-cols-1 gap-2">
               {def.choices.map((ch) => {
                 const isChosen = selectedChoice === ch.id;
                 const isRightChosen = isChosen && ch.isCorrect;
@@ -3381,7 +3387,7 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
                         }
                       }
                     }}
-                    className={`min-h-[68px] w-full rounded-2xl border-2 px-4 py-3 text-center transition cursor-pointer shadow-md active:scale-[0.99] ${
+                    className={`min-h-[52px] w-full rounded-2xl border-2 px-3.5 py-2 text-center transition cursor-pointer shadow-md active:scale-[0.99] ${
                       isRightChosen
                         ? 'bg-[#D1FAE5] border-[#059669] text-[#064E3B]'
                         : isWrongChosen
@@ -3389,18 +3395,57 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
                         : 'bg-[#FFFDF7] border-[#190D14] text-[#190D14] hover:bg-[#FEF3C7]'
                     }`}
                   >
-                    <span className="font-arabic text-2xl sm:text-3xl block leading-normal" lang="ar">
+                    <span className="font-arabic text-xl sm:text-2xl block leading-tight" lang="ar">
                       {ch.arabic}
                     </span>
                     {state.showReadingHints && (
-                      <span className="block text-xs font-bold opacity-80 mt-0.5">
+                      <span className="block text-[11px] font-bold opacity-80 leading-tight mt-0.5">
                         {ch.id}) {ch.transliteration}
+                      </span>
+                    )}
+                    {isChosen && (
+                      <span className="block text-[11px] font-extrabold leading-tight mt-0.5">
+                        « {ch.french} »
                       </span>
                     )}
                   </button>
                 );
               })}
             </div>
+
+            {chosenOption && !isCorrectPicked && (
+              <div
+                role="status"
+                data-testid={`choice-feedback-${panelId}`}
+                className="rounded-xl border border-[#FB923C]/50 bg-[#3B1D14]/90 px-3.5 py-2.5 text-xs font-semibold text-[#FFEDD5] text-center"
+              >
+                {chosenOption.retryHint ||
+                  (panelId === 'p4'
+                    ? 'Ce n’est pas la bonne salutation. Choisis « وَعَلَيْكُمُ السَّلَامُ » pour répondre au marchand !'
+                    : 'Le marchand attend une réponse polie pour sa datte. Essaie encore !')}
+              </div>
+            )}
+
+            {chosenOption && isCorrectPicked && (
+              <div
+                role="status"
+                data-testid={`choice-feedback-${panelId}`}
+                className="rounded-xl border border-[#10B981]/50 bg-[#064E3B]/85 px-3.5 py-2.5 text-xs font-bold text-[#D1FAE5] flex items-center justify-center gap-2.5"
+              >
+                <span>
+                  Bravo ! « {chosenOption.french} »
+                  {panelId === 'p7' && ' · +5 pièces d’or'}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => handlePlaySpeech(e, chosenOption.speechText)}
+                  aria-label={`Écouter ${chosenOption.transliteration}`}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#190D14] text-[#F5C542] cursor-pointer shrink-0"
+                >
+                  <SpeakerIcon speechText={chosenOption.speechText} className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       );

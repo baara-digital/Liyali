@@ -347,13 +347,17 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   };
 
   const phaseNumber = phase === 'discovery' ? 1 : phase === 'training' ? 2 : 3;
+  const isQuizMode =
+    (phase === 'discovery' && pairStep === 'practice') ||
+    phase === 'training' ||
+    (phase === 'exam' && examFinishedHearts === null);
 
   return (
     <section
       data-testid="stage-exercise-view"
       data-lesson-phase={phase}
       aria-label={`Leçon du niveau ${stage.levelNumber} : ${stage.title}`}
-      className="mx-auto max-w-2xl space-y-3"
+      className={`mx-auto max-w-2xl ${isQuizMode ? 'space-y-2' : 'space-y-3'}`}
     >
       {/* Top Bar: Back to Desert Path + Stage Header */}
       <div className="flex items-center justify-between gap-2">
@@ -361,18 +365,20 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
           type="button"
           data-testid="back-to-path-btn"
           onClick={onBackToPath}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#F5C542]/35 bg-[#12163D] text-xs sm:text-sm font-bold text-[#FDE68A] hover:border-[#F5C542] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          className={`${
+            isQuizMode ? 'min-h-[36px] px-3 py-1' : 'min-h-[44px] px-3.5 py-2'
+          } rounded-xl border border-[#F5C542]/35 bg-[#12163D] text-xs sm:text-sm font-bold text-[#FDE68A] hover:border-[#F5C542] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0`}
         >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Retour au parcours</span>
+          <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+          <span>{isQuizMode ? 'Parcours' : 'Retour au parcours'}</span>
         </button>
 
         <div className="text-right min-w-0">
-          <p className="text-[11px] font-extrabold text-[#2DD4BF] tabular-nums">
+          <p className="text-[11px] font-extrabold text-[#2DD4BF] tabular-nums leading-tight">
             Niveau {stage.levelNumber}/{totalStages} ·{' '}
             {stage.status === 'completed' ? 'Validé ✓' : 'En cours'}
           </p>
-          <h2 className="font-display text-sm sm:text-base font-bold text-[#FDE68A] truncate">
+          <h2 className="font-display text-xs sm:text-base font-bold text-[#FDE68A] truncate leading-tight">
             {stage.title}
           </h2>
         </div>
@@ -381,7 +387,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
       {/* Main Lesson Card */}
       <div className="arabesque-panel rounded-3xl overflow-hidden border-2 border-[#F5C542]/45 shadow-2xl">
         {/* Compact Header Banner + 3-Phase Stepper / Hearts in Exam */}
-        <div className="relative h-20 sm:h-24 w-full">
+        <div className={`relative w-full ${isQuizMode ? 'h-12 sm:h-16' : 'h-20 sm:h-24'}`}>
           <ProgressiveImage
             src={heroIllustration}
             alt={`Illustration du niveau ${stage.levelNumber} : ${stage.title}`}
@@ -393,22 +399,20 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-t from-[#0D112E] via-[#0D112E]/65 to-[#060919]/35"
           />
-          <div className="absolute inset-x-4 bottom-2.5 flex items-center justify-between gap-2">
+          <div className={`absolute inset-x-3.5 flex items-center justify-between gap-2 ${isQuizMode ? 'bottom-1.5' : 'bottom-2.5'}`}>
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold text-[#F8F4E8] truncate">
+              <p className="text-xs sm:text-sm font-bold text-[#F8F4E8] truncate leading-tight">
                 {phase === 'discovery'
                   ? 'Phase 1 · Découverte 2 par 2'
                   : phase === 'training'
                   ? 'Phase 2 · Entraînement sans aide'
                   : 'Phase 3 · Examen final'}
               </p>
-              <p className="text-[11px] text-[#D6CEBA] truncate">
-                {phase === 'discovery'
-                  ? stage.ruleBanner ?? stage.subtitle
-                  : phase === 'training'
-                  ? '6 questions mélangées · écoute & lecture pures'
-                  : '5 questions sans aide · minimum 2 cœurs requis'}
-              </p>
+              {!isQuizMode && (
+                <p className="text-[11px] text-[#D6CEBA] truncate">
+                  {stage.ruleBanner ?? stage.subtitle}
+                </p>
+              )}
             </div>
 
             {phase === 'exam' ? (
@@ -416,7 +420,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 data-testid="exam-hearts"
                 data-hearts={examHearts}
                 aria-label={`Vies restantes : ${examHearts} sur ${MAX_EXAM_HEARTS}`}
-                className="flex items-center gap-1.5 rounded-xl bg-[#090D24]/90 border border-[#F5C542]/35 px-2.5 py-1.5 shrink-0"
+                className="flex items-center gap-1 rounded-xl bg-[#090D24]/90 border border-[#F5C542]/35 px-2 py-1 shrink-0"
               >
                 {Array.from({ length: MAX_EXAM_HEARTS }).map((_, idx) => {
                   const alive = idx < examHearts;
@@ -424,7 +428,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                     <Heart
                       key={idx}
                       aria-hidden="true"
-                      className={`w-4 h-4 transition-transform ${
+                      className={`w-3.5 h-3.5 transition-transform ${
                         alive
                           ? 'text-[#FB7185] fill-[#FB7185] scale-100'
                           : 'text-[#64748B] scale-90 opacity-45'
@@ -432,12 +436,12 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                     />
                   );
                 })}
-                <span className="text-xs font-extrabold text-[#F8F4E8] tabular-nums ml-0.5 whitespace-nowrap">
+                <span className="text-[11px] font-extrabold text-[#F8F4E8] tabular-nums ml-0.5 whitespace-nowrap">
                   {examHearts}/3
                 </span>
               </div>
             ) : (
-              <span className="text-xs font-extrabold text-[#2DD4BF] tabular-nums whitespace-nowrap shrink-0">
+              <span className="text-[11px] font-extrabold text-[#2DD4BF] tabular-nums whitespace-nowrap shrink-0">
                 Phase {phaseNumber}/3
               </span>
             )}
@@ -447,7 +451,9 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
         {/* Clean Phase Step Indicator (unboxed typographic progress) */}
         <div
           aria-label="Progression des 3 phases"
-          className="px-4 pt-3 pb-1 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold border-b border-white/10"
+          className={`${
+            isQuizMode ? 'px-3 py-1.5 text-[10px] sm:text-xs' : 'px-4 pt-3 pb-1 text-[11px] sm:text-xs'
+          } flex items-center justify-between gap-2 font-bold border-b border-white/10`}
         >
           <span className={phase === 'discovery' ? 'text-[#F5C542]' : 'text-[#34D399]'}>
             1. Découverte {phaseNumber > 1 ? '✓' : ''}
@@ -474,7 +480,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
           </span>
         </div>
 
-        <div className="p-3.5 sm:p-5 space-y-4">
+        <div className={isQuizMode ? 'p-2.5 sm:p-4 space-y-2.5' : 'p-3.5 sm:p-5 space-y-4'}>
           {/* ================================================================
               PHASE 1 : DÉCOUVERTE 2 PAR 2 (3 cycles : Découvrir + 2 questions)
               ================================================================ */}
@@ -749,59 +755,54 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
               ) : (
                 /* Sub-step B: 2 Immediate Micro-Questions STRICTLY on the 2 letters of this cycle */
                 currentPairQ && (
-                  <div data-testid="pair-practice-panel" className="space-y-4">
+                  <div data-testid="pair-practice-panel" className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
                         data-testid="pair-review-btn"
                         onClick={() => setPairStep('learn')}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-white/15 bg-[#090D24] text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1 hover:border-[#F5C542]/50 cursor-pointer whitespace-nowrap"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg border border-white/15 bg-[#090D24] text-[11px] font-bold text-[#FDE68A] inline-flex items-center gap-1 hover:border-[#F5C542]/50 cursor-pointer whitespace-nowrap"
                       >
                         <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
-                        <span>Revoir les 2 lettres</span>
+                        <span>Revoir</span>
                       </button>
-                      <span className="text-xs font-bold text-[#D6CEBA]">
-                        {currentPairQ.kind === 'listening' ? 'Écoute' : 'Lecture'} · Uniquement ce duo
+                      <span className="text-[11px] font-bold text-[#D6CEBA]">
+                        {currentPairQ.kind === 'listening' ? 'Écoute' : 'Lecture'} · Ce duo
                       </span>
                     </div>
 
-                    <h3 className="text-base sm:text-lg font-bold text-[#F8F4E8]">
+                    <h3 className="text-sm sm:text-base font-bold text-[#F8F4E8] leading-snug">
                       {currentPairQ.prompt}
                     </h3>
 
                     {currentPairQ.kind === 'listening' ? (
-                      <div className="rounded-2xl bg-[#090D24] border border-[#F5C542]/30 p-5 flex flex-col items-center justify-center gap-3 text-center">
-                        <p className="text-xs text-[#D6CEBA]">
-                          Appuie pour écouter puis choisis parmi ces 2 lettres :
-                        </p>
-                        <div className="flex items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => onSpeak(currentPairQ.speechText, false)}
-                            className="min-h-[44px] px-5 py-2 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                          >
-                            <SpeakerIcon speechText={currentPairQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
-                            <span>Écouter</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSpeak(currentPairQ.speechText, true)}
-                            className="min-h-[44px] px-4 py-2 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
-                          >
-                            <SpeakerIcon
-                              speechText={currentPairQ.speechText}
-                              slow={true}
-                              className="w-3.5 h-3.5 shrink-0"
-                              idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                            />
-                            <span>Lent</span>
-                          </button>
-                        </div>
+                      <div className="rounded-xl bg-[#090D24] border border-[#F5C542]/30 p-2.5 sm:p-3.5 flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSpeak(currentPairQ.speechText, false)}
+                          className="min-h-[40px] px-5 py-1.5 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                        >
+                          <SpeakerIcon speechText={currentPairQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
+                          <span>Écouter</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSpeak(currentPairQ.speechText, true)}
+                          className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
+                        >
+                          <SpeakerIcon
+                            speechText={currentPairQ.speechText}
+                            slow={true}
+                            className="w-3.5 h-3.5 shrink-0"
+                            idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                          />
+                          <span>Lent</span>
+                        </button>
                       </div>
                     ) : (
-                      <div className="parchment-card rounded-2xl py-6 px-4 text-center">
+                      <div className="parchment-card rounded-xl py-3 px-4 text-center">
                         <p
-                          className="font-arabic text-5xl sm:text-6xl leading-[1.45] text-[#2A190E]"
+                          className="font-arabic text-4xl sm:text-5xl leading-[1.3] text-[#2A190E]"
                           lang="ar"
                         >
                           {currentPairQ.arabicDisplay}
@@ -883,12 +884,12 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                             type="button"
                             disabled={Boolean(pairQuizFeedback) || isEliminated}
                             onClick={() => handleAnswerPairQuiz(opt.id)}
-                            className={`min-h-[56px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
+                            className={`min-h-[46px] sm:min-h-[52px] rounded-xl border px-3 py-1.5 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                           >
                             <span
                               className={
                                 opt.isArabic
-                                  ? 'font-arabic text-3xl leading-[1.45] block'
+                                  ? 'font-arabic text-2xl sm:text-3xl leading-[1.35] block'
                                   : 'text-sm sm:text-base font-bold block'
                               }
                               lang={opt.isArabic ? 'ar' : 'fr'}
@@ -988,56 +989,50 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
               PHASE 2 : ENTRAÎNEMENT AVEUGLE (6 questions, sans grille/latin)
               ================================================================ */}
           {phase === 'training' && currentTrainingQ && (
-            <div data-testid="phase-training-panel" className="space-y-4">
-              <div className="flex items-center justify-between gap-2 text-xs">
+            <div data-testid="phase-training-panel" className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-extrabold text-[#2DD4BF] tabular-nums">
                   Question {trainingIdx + 1}/{trainingQuestions.length}
                 </span>
                 <span className="font-bold text-[#D6CEBA]">
-                  {currentTrainingQ.kind === 'listening' ? 'Écoute pure' : 'Lecture pure'} · Sans
-                  antisèche
+                  {currentTrainingQ.kind === 'listening' ? 'Écoute pure' : 'Lecture pure'}
                 </span>
               </div>
 
-              <h3 className="text-base sm:text-lg font-bold text-[#F8F4E8]">
+              <h3 className="text-sm sm:text-base font-bold text-[#F8F4E8] leading-snug">
                 {currentTrainingQ.prompt}
               </h3>
 
               {/* Pure Listening Stimulus (Audio ONLY, no Arabic or Latin hint) */}
               {currentTrainingQ.kind === 'listening' ? (
-                <div className="rounded-2xl bg-[#090D24] border border-[#F5C542]/30 p-5 flex flex-col items-center justify-center gap-3 text-center">
-                  <p className="text-xs text-[#D6CEBA]">
-                    Écoute le son sans indice visuel :
-                  </p>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onSpeak(currentTrainingQ.speechText, false)}
-                      className="min-h-[44px] px-5 py-2 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                    >
-                      <SpeakerIcon speechText={currentTrainingQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
-                      <span>Écouter le son</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSpeak(currentTrainingQ.speechText, true)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
-                    >
-                      <SpeakerIcon
-                        speechText={currentTrainingQ.speechText}
-                        slow={true}
-                        className="w-3.5 h-3.5 shrink-0"
-                        idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                      />
-                      <span>Lent</span>
-                    </button>
-                  </div>
+                <div className="rounded-xl bg-[#090D24] border border-[#F5C542]/30 p-2.5 sm:p-3.5 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(currentTrainingQ.speechText, false)}
+                    className="min-h-[40px] px-5 py-1.5 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <SpeakerIcon speechText={currentTrainingQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
+                    <span>Écouter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(currentTrainingQ.speechText, true)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
+                  >
+                    <SpeakerIcon
+                      speechText={currentTrainingQ.speechText}
+                      slow={true}
+                      className="w-3.5 h-3.5 shrink-0"
+                      idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    />
+                    <span>Lent</span>
+                  </button>
                 </div>
               ) : (
                 /* Pure Reading Stimulus (Arabic ONLY, no Latin hint) */
-                <div className="parchment-card rounded-2xl py-6 px-4 text-center">
+                <div className="parchment-card rounded-xl py-3 px-4 text-center">
                   <p
-                    className="font-arabic text-5xl sm:text-6xl leading-[1.45] text-[#2A190E]"
+                    className="font-arabic text-4xl sm:text-5xl leading-[1.3] text-[#2A190E]"
                     lang="ar"
                   >
                     {currentTrainingQ.arabicDisplay}
@@ -1124,12 +1119,12 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                       type="button"
                       disabled={Boolean(trainingFeedback) || isEliminated}
                       onClick={() => handleAnswerTraining(opt.id)}
-                      className={`min-h-[54px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
+                      className={`min-h-[46px] sm:min-h-[52px] rounded-xl border px-3 py-1.5 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                     >
                       <span
                         className={
                           opt.isArabic
-                            ? 'font-arabic text-3xl leading-[1.45] block'
+                            ? 'font-arabic text-2xl sm:text-3xl leading-[1.35] block'
                             : 'text-sm sm:text-base font-bold block'
                         }
                         lang={opt.isArabic ? 'ar' : 'fr'}
@@ -1217,53 +1212,48 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
               PHASE 3 : EXAMEN FINAL (3 cœurs, 5 questions sans aucune aide)
               ================================================================ */}
           {phase === 'exam' && examFinishedHearts === null && currentExamQ && (
-            <div data-testid="phase-exam-panel" className="space-y-4">
-              <div className="flex items-center justify-between gap-2 text-xs">
+            <div data-testid="phase-exam-panel" className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-extrabold text-[#F5C542] tabular-nums">
                   Question {examIdx + 1}/{examQuestions.length}
                 </span>
                 <span className="font-semibold text-[#D6CEBA]">
-                  Examen sans aide · {examHearts}/3 cœurs
+                  Examen · {examHearts}/3 cœurs
                 </span>
               </div>
 
-              <h3 className="text-base sm:text-lg font-bold text-[#F8F4E8]">
+              <h3 className="text-sm sm:text-base font-bold text-[#F8F4E8] leading-snug">
                 {currentExamQ.prompt}
               </h3>
 
               {currentExamQ.kind === 'listening' ? (
-                <div className="rounded-2xl bg-[#090D24] border border-[#F5C542]/30 p-5 flex flex-col items-center justify-center gap-3 text-center">
-                  <p className="text-xs text-[#D6CEBA]">
-                    Écoute l&apos;extrait audio et choisis la réponse correspondante :
-                  </p>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onSpeak(currentExamQ.speechText, false)}
-                      className="min-h-[44px] px-5 py-2 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                    >
-                      <SpeakerIcon speechText={currentExamQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
-                      <span>Écouter</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSpeak(currentExamQ.speechText, true)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
-                    >
-                      <SpeakerIcon
-                        speechText={currentExamQ.speechText}
-                        slow={true}
-                        className="w-3.5 h-3.5 shrink-0"
-                        idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                      />
-                      <span>Lent</span>
-                    </button>
-                  </div>
+                <div className="rounded-xl bg-[#090D24] border border-[#F5C542]/30 p-2.5 sm:p-3.5 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(currentExamQ.speechText, false)}
+                    className="min-h-[40px] px-5 py-1.5 rounded-xl gold-cta font-display font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <SpeakerIcon speechText={currentExamQ.speechText} slow={false} className="w-4 h-4 shrink-0" />
+                    <span>Écouter</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSpeak(currentExamQ.speechText, true)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#134057] cursor-pointer whitespace-nowrap"
+                  >
+                    <SpeakerIcon
+                      speechText={currentExamQ.speechText}
+                      slow={true}
+                      className="w-3.5 h-3.5 shrink-0"
+                      idleIcon={<RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    />
+                    <span>Lent</span>
+                  </button>
                 </div>
               ) : currentExamQ.arabicDisplay ? (
-                <div className="parchment-card rounded-2xl py-6 px-4 text-center">
+                <div className="parchment-card rounded-xl py-3 px-4 text-center">
                   <p
-                    className="font-arabic text-5xl sm:text-6xl leading-[1.45] text-[#2A190E]"
+                    className="font-arabic text-4xl sm:text-5xl leading-[1.3] text-[#2A190E]"
                     lang="ar"
                   >
                     {currentExamQ.arabicDisplay}
@@ -1355,12 +1345,12 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                       type="button"
                       disabled={Boolean(examFeedback) || isEliminated}
                       onClick={() => handleAnswerExam(opt.id)}
-                      className={`min-h-[54px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
+                      className={`min-h-[46px] sm:min-h-[52px] rounded-xl border px-3 py-1.5 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                     >
                       <span
                         className={
                           opt.isArabic
-                            ? 'font-arabic text-3xl leading-[1.45] block'
+                            ? 'font-arabic text-2xl sm:text-3xl leading-[1.35] block'
                             : 'text-sm sm:text-base font-bold block'
                         }
                         lang={opt.isArabic ? 'ar' : 'fr'}

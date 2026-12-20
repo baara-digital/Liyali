@@ -449,7 +449,7 @@ export const ComicPanelArtwork: React.FC<ComicPanelArtworkProps> = ({
 
   return (
     <div className="relative w-full overflow-hidden bg-[#0A0817] border-b border-[#F5C542]/45">
-      <div className={`relative w-full overflow-hidden ${base.aspectClass}`}>
+      <div className="relative w-full h-[210px] sm:h-[260px] overflow-hidden">
         <div
           className={`w-full h-full transition-transform duration-500 ${
             zoomHandCrop ? 'scale-[2.25] origin-[44%_72%]' : ''

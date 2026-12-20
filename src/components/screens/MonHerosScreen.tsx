@@ -6,6 +6,7 @@ import {
   Cloud,
   Eye,
   Lock,
+  LogOut,
   Music,
   ShoppingBag,
   SlidersHorizontal,
@@ -54,6 +55,7 @@ interface MonHerosScreenProps {
   onToggleReadingHints?: () => void;
   onResetProgress?: () => void;
   onOpenCloudSync?: () => void;
+  onSignOut?: () => void | Promise<void>;
   cloudUser?: CloudAuthUser | null;
   cloudSyncStatus?: CloudSyncStatus;
 }
@@ -75,6 +77,7 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
   onToggleReadingHints,
   onResetProgress,
   onOpenCloudSync,
+  onSignOut,
   cloudUser,
   cloudSyncStatus = 'unconfigured',
 }) => {
@@ -215,38 +218,85 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
           )}
         </div>
 
-        {onOpenCloudSync && (
+        {(onOpenCloudSync || cloudUser) && (
           <div className="mt-3 pt-3 border-t border-[#F5C542]/15 space-y-2">
-            <button
-              type="button"
-              data-testid="profile-cloud-sync-btn"
-              onClick={onOpenCloudSync}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#2DD4BF]/30 bg-[#091826]/85 hover:border-[#2DD4BF]/70 hover:bg-[#0F2C3D]/75 transition flex items-center justify-between gap-2 text-left cursor-pointer"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Cloud className="w-4 h-4 text-[#2DD4BF] shrink-0" />
-                <span className="text-xs font-bold text-[#CCFBF1] truncate">
-                  {cloudUser
-                    ? `Compte synchronisé · ${cloudUser.email || cloudUser.displayName || 'Layali'}`
-                    : 'Sauvegarder / Synchroniser mon compte'}
-                </span>
-              </span>
-              <span
-                className={`text-[11px] font-bold shrink-0 ${
-                  cloudUser && cloudSyncStatus === 'synced'
-                    ? 'text-[#34D399]'
-                    : cloudUser && cloudSyncStatus === 'syncing'
-                    ? 'text-[#FDE68A]'
-                    : 'text-[#99F6E4]'
-                }`}
+            {cloudUser ? (
+              <div
+                data-testid="profile-account-card"
+                className="rounded-xl border border-[#10B981]/40 bg-[#071F1D]/85 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
               >
-                {cloudUser
-                  ? cloudSyncStatus === 'syncing'
-                    ? 'En cours…'
-                    : 'Actif'
-                  : 'Local'}
-              </span>
-            </button>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0F2C3D] border border-[#2DD4BF]/40 text-[#2DD4BF]">
+                    <Cloud className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#F8F4E8] truncate">
+                      {cloudUser.displayName || cloudUser.email || 'Compte Layali'}
+                    </p>
+                    {cloudUser.email && cloudUser.displayName && (
+                      <p className="text-[11px] text-[#99F6E4] truncate">{cloudUser.email}</p>
+                    )}
+                    <p
+                      className={`text-[10px] font-bold mt-0.5 ${
+                        cloudSyncStatus === 'synced'
+                          ? 'text-[#34D399]'
+                          : cloudSyncStatus === 'syncing'
+                          ? 'text-[#FDE68A]'
+                          : 'text-[#FDBA74]'
+                      }`}
+                    >
+                      {cloudSyncStatus === 'syncing'
+                        ? 'Synchronisation en cours…'
+                        : cloudSyncStatus === 'error'
+                        ? 'Synchronisation en attente'
+                        : 'Sauvegardé automatiquement dans le cloud'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onOpenCloudSync && (
+                    <button
+                      type="button"
+                      data-testid="profile-cloud-sync-btn"
+                      onClick={onOpenCloudSync}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2DD4BF]/40 bg-[#0F2C3D]/80 text-[11px] font-bold text-[#CCFBF1] hover:border-[#2DD4BF] cursor-pointer whitespace-nowrap"
+                    >
+                      Sync
+                    </button>
+                  )}
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      data-testid="profile-signout-btn"
+                      onClick={() => void onSignOut()}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#FB923C]/45 bg-[#2A1510]/85 text-[11px] font-bold text-[#FFEDD5] hover:border-[#FB923C] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <LogOut className="w-3.5 h-3.5 shrink-0" />
+                      <span>Se déconnecter</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              onOpenCloudSync && (
+                <button
+                  type="button"
+                  data-testid="profile-cloud-sync-btn"
+                  onClick={onOpenCloudSync}
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#F5C542]/45 bg-[#12163D]/90 hover:border-[#F5C542] hover:bg-[#1B2050] transition flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Cloud className="w-4 h-4 text-[#F5C542] shrink-0" />
+                    <span className="text-xs font-extrabold text-[#FDE68A] truncate">
+                      Se connecter / Créer un compte
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-bold text-[#99F6E4] shrink-0">
+                    Google · Email
+                  </span>
+                </button>
+              )
+            )}
             <PWAInstallControl variant="card" />
           </div>
         )}

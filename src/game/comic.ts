@@ -16,8 +16,10 @@ export interface ComicChoiceOption {
   id: 'A' | 'B' | 'C';
   arabic: string;
   transliteration: string;
+  french?: string;
   speechText: string;
   isCorrect: boolean;
+  retryHint?: string;
 }
 
 export interface ComicPanelDef {
@@ -731,6 +733,7 @@ export const CHAPTER_1_PANELS: Record<string, ComicPanelDef> = {
         id: 'A',
         arabic: 'وَعَلَيْكُمُ السَّلَامُ',
         transliteration: "wa 'alaykoum as-salâm",
+        french: 'Et sur vous la paix !',
         speechText: 'وَعَلَيْكُمُ السَّلَامُ',
         isCorrect: true,
       },
@@ -738,15 +741,19 @@ export const CHAPTER_1_PANELS: Record<string, ComicPanelDef> = {
         id: 'B',
         arabic: 'شُكْرًا',
         transliteration: 'chokran',
+        french: 'Merci',
         speechText: 'شُكْرًا',
         isCorrect: false,
+        retryHint: "شُكْرًا veut dire « Merci ». Pour répondre au salut, choisis وَعَلَيْكُمُ السَّلَامُ !",
       },
       {
         id: 'C',
         arabic: 'تَمْر',
         transliteration: 'tamr',
+        french: 'Datte',
         speechText: 'تَمْر',
         isCorrect: false,
+        retryHint: "تَمْر veut dire « Datte ». Réponds d'abord au salut avec وَعَلَيْكُمُ السَّلَامُ !",
       },
     ],
   },
@@ -775,6 +782,7 @@ export const CHAPTER_1_PANELS: Record<string, ComicPanelDef> = {
         id: 'A',
         arabic: 'نَعَمْ، شُكْرًا!',
         transliteration: "na'am, chokran !",
+        french: 'Oui, merci !',
         speechText: 'نَعَمْ، شُكْرًا',
         isCorrect: true,
       },
@@ -782,15 +790,19 @@ export const CHAPTER_1_PANELS: Record<string, ComicPanelDef> = {
         id: 'B',
         arabic: 'لَا',
         transliteration: 'lâ',
+        french: 'Non',
         speechText: 'لَا',
         isCorrect: false,
+        retryHint: "لَا veut dire « Non ». Accepte poliment la datte avec نَعَمْ، شُكْرًا !",
       },
       {
         id: 'C',
         arabic: 'السَّلَامُ عَلَيْكُمْ',
         transliteration: "as-salâmou 'alaykoum",
+        french: 'Bonjour',
         speechText: 'السَّلَامُ عَلَيْكُمْ',
         isCorrect: false,
+        retryHint: "C'est le bonjour du début ! Ici, accepte poliment avec نَعَمْ، شُكْرًا !",
       },
     ],
   },
@@ -842,13 +854,13 @@ export function canAdvanceCurrentPage(state: ComicReaderState): {
   const revealed = state.revealedCountByPage[state.currentPage] ?? 1;
   const lastRevealedId = page.panelIds[revealed - 1];
 
-  if (lastRevealedId === 'p4' && state.sellerChoice === null) {
+  if (lastRevealedId === 'p4' && state.sellerChoice !== 'A') {
     return { canRevealNextPanel: false, canGoNextPage: false, blockedByChoicePanel: 'p4' };
   }
   if (lastRevealedId === 'p5' && state.sellerChoice !== 'A') {
     return { canRevealNextPanel: false, canGoNextPage: false, blockedByChoicePanel: 'p4' };
   }
-  if (lastRevealedId === 'p7' && state.strangerChoice === null) {
+  if (lastRevealedId === 'p7' && state.strangerChoice !== 'A') {
     return { canRevealNextPanel: false, canGoNextPage: false, blockedByChoicePanel: 'p7' };
   }
   if (lastRevealedId === 'p8' && state.strangerChoice !== 'A') {
@@ -889,14 +901,9 @@ export function applySellerChoice(
   state: ComicReaderState,
   choice: 'A' | 'B' | 'C'
 ): ComicReaderState {
-  const currRevealed = state.revealedCountByPage[1] ?? 1;
   return {
     ...state,
     sellerChoice: choice,
-    revealedCountByPage: {
-      ...state.revealedCountByPage,
-      1: Math.max(currRevealed, 2),
-    },
   };
 }
 
@@ -904,7 +911,6 @@ export function applyStrangerChoice(
   state: ComicReaderState,
   choice: 'A' | 'B' | 'C'
 ): { nextState: ComicReaderState; awardCoins: number } {
-  const currRevealed = state.revealedCountByPage[2] ?? 1;
   const shouldAward = choice === 'A' && !state.strangerRewarded;
   return {
     awardCoins: shouldAward ? 5 : 0,
@@ -912,10 +918,6 @@ export function applyStrangerChoice(
       ...state,
       strangerChoice: choice,
       strangerRewarded: state.strangerRewarded || choice === 'A',
-      revealedCountByPage: {
-        ...state.revealedCountByPage,
-        2: Math.max(currRevealed, 2),
-      },
     },
   };
 }

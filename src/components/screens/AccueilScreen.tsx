@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, Compass } from 'lucide-react';
 import { LEARNING_ITEMS } from '../../data/content';
 import { computeRank, getMasteredItemIds, PlayerState } from '../../game/engine';
@@ -7,6 +7,7 @@ import { RankMedallion } from '../art/GameAssets';
 import { TypewriterText } from '../ui/TypewriterText';
 import { ProgressiveImage } from '../ui/ProgressiveImage';
 import { withBasePath } from '../../utils/assetUrl';
+import { formatSheherazadeOpening } from '../../utils/greetingLogic';
 
 interface AccueilScreenProps {
   state: PlayerState;
@@ -39,8 +40,20 @@ export const AccueilScreen: React.FC<AccueilScreenProps> = ({
     ? "Traverse les tentes de l'oasis au lever du soleil, salue les marchands et gagne le pouvoir « Langue d’or »."
     : 'Perfectionne ta maîtrise des mots (2 bonnes réponses chacun) pour gravir les rangs du palais.';
 
+  const [localHour, setLocalHour] = useState<number>(() => new Date().getHours());
+
+  useEffect(() => {
+    const syncHour = () => setLocalHour(new Date().getHours());
+    const interval = window.setInterval(syncHour, 60_000);
+    document.addEventListener('visibilitychange', syncHour);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncHour);
+    };
+  }, []);
+
   const sheherazadeLine = !prologueDone
-    ? `Bonne nuit, ${state.hero.name}. Avant d'entrer dans les contes, il te faut les clés qui ouvrent les portes.`
+    ? formatSheherazadeOpening(localHour, state.hero.name)
     : !aladinStoryDone
     ? `Bravo ${state.hero.name} ! Tu possèdes les 5 premières clés. Ce soir, le marché de l'oasis s'éveille à l'aube.`
     : `Tu progresses vite, ${state.hero.name}. Chaque lettre maîtrisée rapproche ton nom de celui des sultans.`;

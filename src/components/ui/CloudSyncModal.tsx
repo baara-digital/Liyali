@@ -37,6 +37,7 @@ interface CloudSyncModalProps {
   lastSyncedAt: number | null;
   syncError: string | null;
   onManualSync: () => Promise<void>;
+  isLaunchPrompt?: boolean;
 }
 
 type AuthMode = 'login' | 'signup';
@@ -64,6 +65,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
   lastSyncedAt,
   syncError,
   onManualSync,
+  isLaunchPrompt = false,
 }) => {
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -185,14 +187,22 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             <div className="min-w-0">
               <h2
                 id="cloud-sync-modal-title"
-                className="font-display text-[13px] sm:text-base font-bold text-[#FDE68A] leading-tight"
+                className="font-display text-sm sm:text-base font-bold text-[#FDE68A] leading-tight"
               >
-                <span className="sm:hidden">Sauvegarde Cloud</span>
-                <span className="hidden sm:inline">Sauvegarde &amp; Synchronisation</span>
+                {isLaunchPrompt && !user ? (
+                  <span>Bienvenue sur Layali</span>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Sauvegarde Cloud</span>
+                    <span className="hidden sm:inline">Sauvegarde &amp; Synchronisation</span>
+                  </>
+                )}
               </h2>
               <p className="text-[11px] text-[#B8B2C8] truncate">
                 {user
                   ? 'Synchronisation cloud active'
+                  : isLaunchPrompt
+                  ? 'Ta progression sur tous tes appareils'
                   : 'Sauvegarde locale immédiate active'}
               </p>
             </div>
@@ -200,7 +210,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer la sauvegarde"
+            aria-label="Fermer la fenêtre de connexion"
             className="h-9 w-9 rounded-xl border border-white/15 bg-white/5 text-[#D6CEBA] hover:text-white hover:border-[#F5C542]/50 inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -208,41 +218,43 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* Progress Snapshot */}
-          <div className="rounded-2xl bg-[#090D24]/85 border border-[#F5C542]/25 p-3.5 space-y-2.5">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#2DD4BF]" />
-              <span>Progression sauvegardée automatiquement</span>
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-2">
-                <p className="text-base font-extrabold text-[#FDE68A] tabular-nums">
-                  {summary.alphabetStagesDone}/25
-                </p>
-                <p className="text-[10px] text-[#B8B2C8] leading-tight">Étapes alphabet</p>
-              </div>
-              <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-2">
-                <p className="text-base font-extrabold text-[#2DD4BF] tabular-nums">
-                  {summary.chaptersDone}/7
-                </p>
-                <p className="text-[10px] text-[#B8B2C8] leading-tight">Chapitres</p>
-              </div>
-              <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-2">
-                <p className="text-base font-extrabold text-[#FDE68A] tabular-nums">
-                  {summary.artifactsCollected}
-                </p>
-                <p className="text-[10px] text-[#B8B2C8] leading-tight">Artefacts</p>
-              </div>
-              <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-2">
-                <p className="text-base font-extrabold text-[#FBBF24] tabular-nums inline-flex items-center justify-center gap-1">
-                  <Star className="w-3.5 h-3.5 fill-current" />
-                  {summary.stars}
-                </p>
-                <p className="text-[10px] text-[#B8B2C8] leading-tight">Étoiles</p>
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
+          {/* Progress Snapshot (compact during launch when signed out) */}
+          {(!isLaunchPrompt || user || summary.stars > 0) && (
+            <div className="rounded-2xl bg-[#090D24]/85 border border-[#F5C542]/25 p-3 space-y-2">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                <span>Progression sauvegardée automatiquement</span>
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-1.5">
+                  <p className="text-sm font-extrabold text-[#FDE68A] tabular-nums">
+                    {summary.alphabetStagesDone}/25
+                  </p>
+                  <p className="text-[10px] text-[#B8B2C8] leading-tight">Étapes alphabet</p>
+                </div>
+                <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-1.5">
+                  <p className="text-sm font-extrabold text-[#2DD4BF] tabular-nums">
+                    {summary.chaptersDone}/7
+                  </p>
+                  <p className="text-[10px] text-[#B8B2C8] leading-tight">Chapitres</p>
+                </div>
+                <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-1.5">
+                  <p className="text-sm font-extrabold text-[#FDE68A] tabular-nums">
+                    {summary.artifactsCollected}
+                  </p>
+                  <p className="text-[10px] text-[#B8B2C8] leading-tight">Artefacts</p>
+                </div>
+                <div className="rounded-xl bg-[#12163D]/90 border border-white/10 px-2 py-1.5">
+                  <p className="text-sm font-extrabold text-[#FBBF24] tabular-nums inline-flex items-center justify-center gap-1">
+                    <Star className="w-3.5 h-3.5 fill-current" />
+                    {summary.stars}
+                  </p>
+                  <p className="text-[10px] text-[#B8B2C8] leading-tight">Étoiles</p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Alerts */}
           {(formError || syncError) && (
@@ -449,10 +461,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   ) : (
                     <Mail className="w-4 h-4" />
                   )}
-                  <span>
-                    {authMode === 'login'
-                      ? 'Se connecter et synchroniser'
-                      : 'Créer mon compte et sauvegarder'}
+                  <span className="whitespace-nowrap">
+                    {authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}
                   </span>
                 </button>
               </form>
@@ -466,6 +476,19 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     className="text-xs font-semibold text-[#99F6E4] hover:underline cursor-pointer"
                   >
                     Mot de passe oublié ?
+                  </button>
+                </div>
+              )}
+
+              {isLaunchPrompt && (
+                <div className="pt-1 border-t border-white/10 text-center">
+                  <button
+                    type="button"
+                    data-testid="cloud-skip-launch-btn"
+                    onClick={onClose}
+                    className="min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold text-[#B8B2C8] hover:text-[#FDE68A] transition cursor-pointer"
+                  >
+                    Continuer plus tard en mode local
                   </button>
                 </div>
               )}

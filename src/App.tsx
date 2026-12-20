@@ -46,6 +46,7 @@ import {
   formatFirebaseError,
   isCloudSyncConfigured,
   saveRemoteProgress,
+  signOutCloud,
   subscribeCloudAuth,
   syncLocalWithCloudOnSignIn,
 } from './services/firebaseSync';
@@ -85,6 +86,9 @@ export default function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [showCloudModal, setShowCloudModal] = useState(false);
+  const [isLaunchAuthPrompt, setIsLaunchAuthPrompt] = useState(false);
+  const [authReady, setAuthReady] = useState(() => !isCloudSyncConfigured());
+  const [authPromptDismissed, setAuthPromptDismissed] = useState(false);
 
   const stateRef = useRef<PlayerState>(state);
   const lastSyncedFingerprintRef = useRef<string | null>(null);
@@ -133,16 +137,20 @@ export default function App() {
     let cancelled = false;
     const unsubscribe = subscribeCloudAuth((user) => {
       if (cancelled) return;
+      setAuthReady(true);
       setCloudUser(user);
       setCloudSyncError(null);
 
       if (!user) {
         cloudReadyForAutoSaveRef.current = false;
         lastSyncedFingerprintRef.current = null;
+        setLastSyncedAt(null);
         setCloudSyncStatus('signed_out');
         return;
       }
 
+      setIsLaunchAuthPrompt(false);
+      setShowCloudModal(false);
       setCloudSyncStatus('syncing');
       cloudReadyForAutoSaveRef.current = false;
       void syncLocalWithCloudOnSignIn(user.uid, stateRef.current)
@@ -175,6 +183,20 @@ export default function App() {
       unsubscribe();
     };
   }, []);
+
+  // Present a welcoming Firebase Auth modal once on launch when signed out.
+  useEffect(() => {
+    if (
+      authReady &&
+      !cloudUser &&
+      isCloudSyncConfigured() &&
+      !showCaveEntrance &&
+      !authPromptDismissed
+    ) {
+      setIsLaunchAuthPrompt(true);
+      setShowCloudModal(true);
+    }
+  }, [authReady, cloudUser, showCaveEntrance, authPromptDismissed]);
 
   // Auto-save important progression changes to Firestore (debounced, skipping no-op writes).
   useEffect(() => {
@@ -220,6 +242,30 @@ export default function App() {
       setCloudSyncError(formatFirebaseError(err));
     }
   }, [cloudUser]);
+
+  const handleSignOutCloud = useCallback(async () => {
+    try {
+      await signOutCloud();
+      setCloudSyncStatus('signed_out');
+      setLastSyncedAt(null);
+      triggerCelebration('coins', 'Déconnecté', 'Ta partie reste enregistrée sur cet appareil.');
+    } catch (err) {
+      setCloudSyncError(formatFirebaseError(err));
+    }
+  }, []);
+
+  const handleCloseCloudModal = useCallback(() => {
+    setShowCloudModal(false);
+    if (isLaunchAuthPrompt) {
+      setAuthPromptDismissed(true);
+      setIsLaunchAuthPrompt(false);
+    }
+  }, [isLaunchAuthPrompt]);
+
+  const handleOpenCloudSync = useCallback(() => {
+    setIsLaunchAuthPrompt(false);
+    setShowCloudModal(true);
+  }, []);
 
   const handleOnboardingComplete = (hero: HeroProfile) => {
     setState((prev) => ({
@@ -428,7 +474,7 @@ export default function App() {
             <DesertAmbientBg variant={activeTab === 'accueil' ? 'home' : 'subtle'} />
             <TopHudBar
               state={state}
-              onOpenCloudSync={() => setShowCloudModal(true)}
+              onOpenCloudSync={handleOpenCloudSync}
               cloudSyncStatus={cloudSyncStatus}
               cloudUserEmail={cloudUser?.email ?? null}
             />
@@ -491,7 +537,8 @@ export default function App() {
                   onUpdateHeroProfile={handleUpdateHeroProfile}
                   onToggleReadingHints={handleToggleReadingHints}
                   onResetProgress={handleResetProgress}
-                  onOpenCloudSync={() => setShowCloudModal(true)}
+                  onOpenCloudSync={handleOpenCloudSync}
+                  onSignOut={handleSignOutCloud}
                   cloudUser={cloudUser}
                   cloudSyncStatus={cloudSyncStatus}
                 />
@@ -499,18 +546,19 @@ export default function App() {
             </main>
 
             <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
-            <CloudSyncModal
-              isOpen={showCloudModal}
-              onClose={() => setShowCloudModal(false)}
-              state={state}
-              user={cloudUser}
-              syncStatus={cloudSyncStatus}
-              lastSyncedAt={lastSyncedAt}
-              syncError={cloudSyncError}
-              onManualSync={handleManualCloudSync}
-            />
           </div>
         ))}
+      <CloudSyncModal
+        isOpen={showCloudModal && !showCaveEntrance}
+        onClose={handleCloseCloudModal}
+        state={state}
+        user={cloudUser}
+        syncStatus={cloudSyncStatus}
+        lastSyncedAt={lastSyncedAt}
+        syncError={cloudSyncError}
+        onManualSync={handleManualCloudSync}
+        isLaunchPrompt={isLaunchAuthPrompt}
+      />
       {caveGateOverlay}
     </div>
   );

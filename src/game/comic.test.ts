@@ -140,38 +140,46 @@ test('Page 1 reveals panels 1..3 sequentially then allows page 2', () => {
   assert.equal(check.canGoNextPage, true);
 });
 
-test('Choice panel p4 blocks advancing past p5 until A is chosen', () => {
+test('Choice panel p4 stays on p4 and blocks advancing until A is chosen, then Suite reveals p5 and p6', () => {
   let st = createInitialComicState();
   st = { ...st, currentPage: 1, unlockedPages: [0, 1] };
 
   assert.equal(canAdvanceCurrentPage(st).blockedByChoicePanel, 'p4');
 
   st = applySellerChoice(st, 'B');
-  assert.equal(st.revealedCountByPage[1], 2);
+  assert.equal(st.revealedCountByPage[1], 1);
   assert.equal(canAdvanceCurrentPage(st).canRevealNextPanel, false);
   assert.equal(canAdvanceCurrentPage(st).blockedByChoicePanel, 'p4');
 
   st = applySellerChoice(st, 'A');
+  assert.equal(st.revealedCountByPage[1], 1);
   assert.equal(canAdvanceCurrentPage(st).canRevealNextPanel, true);
+  st = revealNextPanel(st);
+  assert.equal(st.revealedCountByPage[1], 2);
   st = revealNextPanel(st);
   assert.equal(st.revealedCountByPage[1], 3);
 });
 
-test('Chapter 1 p7 choice A awards +5 coins once and unlocks finale panel p9', () => {
+test('Chapter 1 p7 choice A awards +5 coins once, stays on p7 until Suite, and unlocks finale panel p9', () => {
   let st = createInitialComicState();
   st = { ...st, currentPage: 2, unlockedPages: [0, 1, 2] };
 
   const wrong = applyStrangerChoice(st, 'B');
   assert.equal(wrong.awardCoins, 0);
+  assert.equal(wrong.nextState.revealedCountByPage[2], 1);
   assert.equal(canAdvanceCurrentPage(wrong.nextState).canRevealNextPanel, false);
 
   const right = applyStrangerChoice(wrong.nextState, 'A');
   assert.equal(right.awardCoins, 5);
+  assert.equal(right.nextState.revealedCountByPage[2], 1);
+  assert.equal(canAdvanceCurrentPage(right.nextState).canRevealNextPanel, true);
 
   const repeat = applyStrangerChoice(right.nextState, 'A');
   assert.equal(repeat.awardCoins, 0);
 
-  const finalState = revealNextPanel(right.nextState);
+  const revealedP8 = revealNextPanel(right.nextState);
+  assert.equal(revealedP8.revealedCountByPage[2], 2);
+  const finalState = revealNextPanel(revealedP8);
   assert.equal(finalState.revealedCountByPage[2], 3);
   assert.equal(finalState.chapterCompleted, true);
 });

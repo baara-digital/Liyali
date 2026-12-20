@@ -442,7 +442,7 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
         ) : currentQuestion ? (
           <div className="arabesque-panel rounded-3xl overflow-hidden">
             {/* Compact Illustrated Quiz Header */}
-            <div className="relative h-24 sm:h-28 w-full border-b border-[#F5C542]/30">
+            <div className="relative h-14 sm:h-20 w-full border-b border-[#F5C542]/30">
               <ProgressiveImage
                 src={
                   activeQuizId === 'prologue_quiz'
@@ -459,26 +459,21 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 bg-gradient-to-r from-[#090D24]/92 via-[#090D24]/70 to-[#090D24]/45"
               />
-              <div className="relative z-10 h-full px-5 flex items-center justify-between gap-2">
-                <p className="text-xs sm:text-sm font-extrabold text-[#FDE68A]">
+              <div className="relative z-10 h-full px-4 flex items-center justify-between gap-2">
+                <p className="text-xs sm:text-sm font-extrabold text-[#FDE68A] truncate">
                   {activeQuizContext?.title ??
                     (activeQuizId === 'prologue_quiz'
-                      ? 'Quiz de maîtrise · Les 5 premières clés'
+                      ? 'Quiz · Les 5 premières clés'
                       : 'Quiz final · Le marché de l’oasis')}
                 </p>
-                <span className="text-xs font-bold text-[#2DD4BF] tabular-nums">
+                <span className="text-[11px] font-bold text-[#2DD4BF] tabular-nums shrink-0">
                   {quizSession.queue.length} restante{quizSession.queue.length > 1 ? 's' : ''}
                 </span>
               </div>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-5">
-            <div className="space-y-2.5">
-              <p className="text-xs font-bold text-[#2DD4BF]">
-                {activeQuizId === 'prologue_quiz'
-                  ? 'Épreuve des clés de Shéhérazade'
-                  : 'Épreuve du marché de l’oasis'}
-              </p>
+            <div className="p-3 sm:p-5 space-y-3">
+            <div>
               <JokerPowerBar
                 state={state}
                 availableIds={['reading', 'translation', 'fifty_fifty']}
@@ -527,14 +522,14 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
             </div>
 
             {/* Question Prompt */}
-            <div className="space-y-3">
-              <h2 className="text-lg sm:text-xl font-bold text-[#F8F4E8]">
+            <div className="space-y-2.5">
+              <h2 className="text-sm sm:text-lg font-bold text-[#F8F4E8] leading-snug">
                 {currentQuestion.prompt}
               </h2>
 
               {currentQuestion.arabicDisplay && (
-                <div className="parchment-card rounded-2xl p-4 text-center space-y-2">
-                  <p className="font-arabic text-5xl leading-normal text-[#2A190E]" lang="ar">
+                <div className="parchment-card rounded-xl py-2.5 px-3 text-center space-y-1.5">
+                  <p className="font-arabic text-4xl sm:text-5xl leading-[1.3] text-[#2A190E]" lang="ar">
                     {currentQuestion.arabicVocalized ?? currentQuestion.arabicDisplay}
                   </p>
                   {currentQuestion.speechText && (
@@ -549,13 +544,11 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
               )}
 
               {currentQuestion.type === 'audio_choice' && currentQuestion.speechText && (
-                <div className="rounded-2xl bg-[#090D24] border border-[#F5C542]/30 p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <span className="text-sm text-[#D6CEBA]">
-                    Appuie pour entendre la prononciation arabe :
-                  </span>
+                <div className="rounded-xl bg-[#090D24] border border-[#F5C542]/30 p-2.5 flex items-center justify-center gap-2">
                   <AudioPlayButton
                     speechText={currentQuestion.speechText}
-                    label="Écouter l'audio"
+                    label="Écouter"
+                    compact
                     onSpeechStatus={handleSpeechFeedback}
                   />
                 </div>

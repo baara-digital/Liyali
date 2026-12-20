@@ -40,11 +40,38 @@ class ContextualMusicManager {
   private currentTrack: MusicTrackId = 'accueil';
   private settings: SoundSettings = loadSoundSettings();
   private ducked = false;
+  private backgroundPaused = false;
   private gestureUnlocked = false;
   private unlockListenersBound = false;
+  private visibilityListenersBound = false;
   private listeners = new Set<MusicListener>();
   private unsubSettings: (() => void) | null = null;
   private unsubSpeech: (() => void) | null = null;
+
+  private readonly handleVisibilityChange = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      this.pauseForBackground();
+    } else {
+      this.resumeFromBackground();
+    }
+  };
+
+  private readonly handlePageHide = (): void => {
+    this.pauseForBackground();
+  };
+
+  private readonly handleWindowBlur = (): void => {
+    this.pauseForBackground();
+  };
+
+  private readonly handlePageShow = (): void => {
+    this.resumeFromBackground();
+  };
+
+  private readonly handleWindowFocus = (): void => {
+    this.resumeFromBackground();
+  };
 
   public init(): void {
     if (this.initialized || typeof window === 'undefined') return;
@@ -68,12 +95,14 @@ class ContextualMusicManager {
     });
 
     this.bindGestureUnlockListeners();
+    this.bindVisibilityListeners();
     this.syncBodyDataset();
     this.notify();
   }
 
   public dispose(): void {
     this.stopTicker();
+    this.unbindVisibilityListeners();
     this.unsubSettings?.();
     this.unsubSpeech?.();
     this.unsubSettings = null;
@@ -189,7 +218,7 @@ class ContextualMusicManager {
       }
     });
 
-    if (targetVolume > 0) {
+    if (targetVolume > 0 && !this.backgroundPaused) {
       this.ensureActiveTrackPlaying(durationMs);
     }
 
@@ -198,7 +227,34 @@ class ContextualMusicManager {
     this.notify();
   }
 
+  private pauseForBackground(): void {
+    this.backgroundPaused = true;
+    this.fadeJobs.clear();
+    this.stopTicker();
+    (Object.keys(this.elements) as MusicTrackId[]).forEach((trackId) => {
+      const el = this.elements[trackId];
+      if (!el) return;
+      if (!el.paused) {
+        el.pause();
+      }
+    });
+    this.syncBodyDataset();
+    this.notify();
+  }
+
+  private resumeFromBackground(): void {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.backgroundPaused) return;
+    this.backgroundPaused = false;
+    if (this.settings.musicEnabled && this.getTargetVolume() > 0 && this.gestureUnlocked) {
+      this.ensureActiveTrackPlaying(MUSIC_DUCK_FADE_MS);
+    }
+    this.syncBodyDataset();
+    this.notify();
+  }
+
   private ensureActiveTrackPlaying(durationMs: number): void {
+    if (this.backgroundPaused) return;
     const audio = this.getOrCreateAudio(this.currentTrack);
     if (!audio) return;
 
@@ -242,13 +298,37 @@ class ContextualMusicManager {
       }
       if (this.gestureUnlocked) return;
       this.gestureUnlocked = true;
-      if (this.settings.musicEnabled && this.getTargetVolume() > 0) {
+      if (this.settings.musicEnabled && !this.backgroundPaused && this.getTargetVolume() > 0) {
         this.ensureActiveTrackPlaying(MUSIC_FADE_DURATION_MS);
       }
     };
 
     window.addEventListener('pointerdown', onFirstGesture, { passive: true });
     window.addEventListener('keydown', onFirstGesture, { passive: true });
+  }
+
+  private bindVisibilityListeners(): void {
+    if (this.visibilityListenersBound || typeof window === 'undefined') return;
+    this.visibilityListenersBound = true;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    window.addEventListener('pagehide', this.handlePageHide);
+    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('pageshow', this.handlePageShow);
+    window.addEventListener('focus', this.handleWindowFocus);
+  }
+
+  private unbindVisibilityListeners(): void {
+    if (!this.visibilityListenersBound || typeof window === 'undefined') return;
+    this.visibilityListenersBound = false;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    window.removeEventListener('pagehide', this.handlePageHide);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('pageshow', this.handlePageShow);
+    window.removeEventListener('focus', this.handleWindowFocus);
   }
 
   private ensureTickerRunning(): void {
@@ -299,6 +379,7 @@ class ContextualMusicManager {
     document.body.dataset.musicTrack = this.currentTrack;
     document.body.dataset.musicEnabled = String(this.settings.musicEnabled);
     document.body.dataset.musicDucked = String(this.ducked);
+    document.body.dataset.musicBackgroundPaused = String(this.backgroundPaused);
   }
 
   private notify(): void {

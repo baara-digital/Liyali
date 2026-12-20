@@ -1,4 +1,4 @@
-import { getProgressScore, MAX_ENERGY, MAX_POWER_USES, PlayerState } from './engine.ts';
+import { computeRank, getProgressScore, MAX_ENERGY, MAX_POWER_USES, PlayerState, RankName } from './engine.ts';
 
 export const CLOUD_SCHEMA_VERSION = 1;
 
@@ -13,6 +13,7 @@ export interface CloudProgressPayload {
   };
   coins: number;
   stars: number;
+  rank: RankName;
   progressScore: number;
   energy: number;
   maxEnergy: number;
@@ -117,6 +118,7 @@ export function buildCloudProgressPayload(
     },
     coins: Math.max(0, Math.floor(Number(state.coins) || 0)),
     stars: computeTotalStars(state),
+    rank: computeRank(state).rank,
     progressScore: getProgressScore(state),
     energy: Math.max(0, Math.min(state.maxEnergy || MAX_ENERGY, Math.floor(state.energy))),
     maxEnergy: state.maxEnergy || MAX_ENERGY,
