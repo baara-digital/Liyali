@@ -1,8 +1,8 @@
 export type MusicTrackId = 'accueil' | 'apprentissage' | 'histoire';
 
-export const DEFAULT_MUSIC_VOLUME = 0.25;
-export const DEFAULT_MUSIC_VOLUME_PERCENT = 25;
-export const DUCKED_MUSIC_VOLUME = 0.05;
+export const DEFAULT_MUSIC_VOLUME = 0.1;
+export const DEFAULT_MUSIC_VOLUME_PERCENT = 10;
+export const DUCKED_MUSIC_VOLUME = 0.02;
 export const MUSIC_FADE_DURATION_MS = 1000;
 export const MUSIC_DUCK_FADE_MS = 220;
 
@@ -56,8 +56,8 @@ export interface TargetVolumeParams {
 /**
  * Computes the effective audio element volume (0..1).
  * - Disabled or 0% -> 0
- * - Ducked (Arabic speech active) -> 5% (0.05), or less if user set volume below 5%
- * - Normal -> clamped user volume (default 25% -> 0.25)
+ * - Ducked (Arabic speech active) -> 2% (0.02), or less if user set volume below 2%
+ * - Normal -> clamped user volume (default 10% -> 0.1)
  */
 export function computeTargetMusicVolume(params: TargetVolumeParams): number {
   if (!params.enabled) return 0;

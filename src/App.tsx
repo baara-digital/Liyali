@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  addEnergy,
   applyQuizCompletion,
   awardDailyReviewCoins,
   clearFailedReviewWord,
   completePathStage,
   createInitialPlayerState,
   HeroProfile,
+  JokerPowerId,
   loadPlayerState,
   PlayerState,
   PowerId,
   purchaseShopItem,
+  rechargeShopItem,
   recordCorrectItemAnswers,
   recordFailedReviewWord,
   recordInsufficientHeartsStage,
   recordWritingLetterError,
+  resetPlayerProgress,
   savePlayerState,
   setWritingReviewRound,
   spendEnergy,
@@ -22,6 +24,7 @@ import {
   updateHeroProfile,
   usePower,
 } from './game/engine';
+import { consumeJoker } from './game/jokers';
 import { TopHudBar } from './components/layout/TopHudBar';
 import { AppTab, BottomTabBar } from './components/layout/BottomTabBar';
 import { CaveWelcomeScreen } from './components/screens/CaveWelcomeScreen';
@@ -314,9 +317,29 @@ export default function App() {
     return true;
   };
 
-  const handleWatchAdReward = () => {
-    setState((prev) => addEnergy(prev, 2));
-    triggerCelebration('coins', '+2 énergie récupérée !', 'Ta lanterne brille à nouveau.');
+  const handleConsumeJoker = (jokerId: JokerPowerId): boolean => {
+    const res = consumeJoker(stateRef.current, jokerId);
+    if (!res.ok) return false;
+    setState((prev) => consumeJoker(prev, jokerId).nextState);
+    return true;
+  };
+
+  const handleRechargeShopItem = (itemId: string, price?: number) => {
+    setState((prev) => {
+      const res = rechargeShopItem(prev, itemId, price);
+      if (res.ok) {
+        triggerCelebration('coins', 'Aide rechargée !', 'Charges remises à 3/3.');
+      }
+      return res.nextState;
+    });
+  };
+
+  const handleResetProgress = () => {
+    const fresh = resetPlayerProgress();
+    cloudReadyForAutoSaveRef.current = false;
+    setState(fresh);
+    savePlayerState(fresh);
+    triggerCelebration('coins', 'Partie réinitialisée', 'Bon voyage depuis 0 % !');
   };
 
   const handleRewardCoins = (amount: number, reason: string) => {
@@ -434,6 +457,7 @@ export default function App() {
                   onRewardCoins={handleRewardCoins}
                   onRewardReviewCoin={handleRewardReviewCoin}
                   onUsePower={handleUsePower}
+                  onConsumeJoker={handleConsumeJoker}
                   onRecordWritingLetterError={handleRecordWritingLetterError}
                   onSetWritingReviewRound={handleSetWritingReviewRound}
                   onRecordFailedReviewWord={handleRecordFailedReviewWord}
@@ -449,10 +473,10 @@ export default function App() {
                 <AventureScreen
                   state={state}
                   onSpendEnergy={handleSpendEnergy}
-                  onWatchAdReward={handleWatchAdReward}
                   onRewardCoins={handleRewardCoins}
                   onCompleteChapter={handleCompleteChapter}
                   onUsePower={handleUsePower}
+                  onConsumeJoker={handleConsumeJoker}
                   onToggleReadingHints={handleToggleReadingHints}
                   onGoToLearn={(ch) => handleGoToLearn(ch ?? 'prologue')}
                 />
@@ -462,9 +486,11 @@ export default function App() {
                 <MonHerosScreen
                   state={state}
                   onPurchaseItem={handlePurchaseShopItem}
+                  onRechargeItem={handleRechargeShopItem}
                   onToggleEquip={handleToggleEquip}
                   onUpdateHeroProfile={handleUpdateHeroProfile}
                   onToggleReadingHints={handleToggleReadingHints}
+                  onResetProgress={handleResetProgress}
                   onOpenCloudSync={() => setShowCloudModal(true)}
                   cloudUser={cloudUser}
                   cloudSyncStatus={cloudSyncStatus}

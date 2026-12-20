@@ -2,13 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addEnergy,
+  ALL_ALPHABET_STAGE_IDS,
   applyQuizCompletion,
+  AVAILABLE_CHAPTER_IDS,
+  completePathStage,
   computeRank,
   createInitialPlayerState,
   createQuizSession,
   getMasteredItemIds,
+  getShopItemCharges,
   purchaseShopItem,
+  rechargeShopItem,
   recordCorrectItemAnswers,
+  resetPlayerProgress,
   spendEnergy,
   stepQuizSession,
   toggleEquipShopItem,
@@ -102,27 +108,40 @@ test('energy spending blocks at 0 and ad watch grants +2 capped at 5', () => {
   assert.equal(state.energy, 5);
 });
 
-test('ranks progress from Voyageur to Sultan by percentage and never drop when spending coins', () => {
+test('new player starts cleanly at 0 coins, 0%, Voyageur, nothing owned or completed', () => {
+  const fresh = createInitialPlayerState();
+  assert.equal(fresh.coins, 0);
+  assert.deepEqual(fresh.completedPathStages, []);
+  assert.deepEqual(fresh.completedChapters, []);
+  assert.deepEqual(fresh.ownedShopItems, []);
+  assert.deepEqual(fresh.equippedShopItems, []);
+  assert.equal(computeRank(fresh).rank, 'Voyageur');
+  assert.equal(computeRank(fresh).currentScore, 0);
+});
+
+test('ranks progress from Voyageur to Sultan across all 5 alphabet steps (25 stages) and 7 chapters', () => {
+  assert.equal(ALL_ALPHABET_STAGE_IDS.length, 25);
+  assert.equal(AVAILABLE_CHAPTER_IDS.length, 7);
+
   let state = createInitialPlayerState({ coins: 100 });
   assert.equal(computeRank(state).rank, 'Voyageur');
   assert.equal(computeRank(state).currentScore, 0);
 
-  // 3 of 14 available goals mastered => 21% >= 20% -> Apprenti magicien
-  state = recordCorrectItemAnswers(state, [
-    'letter_alif', 'letter_alif',
-    'letter_ba', 'letter_ba',
-    'letter_ta', 'letter_ta',
-  ]);
+  // 7 of 32 (5 stages + 2 chapters) => 22% >= 20% -> Apprenti magicien
+  state = {
+    ...state,
+    completedPathStages: ALL_ALPHABET_STAGE_IDS.slice(0, 5),
+    completedChapters: ['aladin_1', 'aladin_2'],
+  };
   assert.equal(computeRank(state).rank, 'Apprenti magicien');
   assert.ok(computeRank(state).currentScore >= 20);
 
-  // 7 of 14 (6 items + 1 chapter) => 50% >= 45% -> Marchand
-  state = recordCorrectItemAnswers(state, [
-    'letter_tha', 'letter_tha',
-    'letter_noun', 'letter_noun',
-    'word_ibn', 'word_ibn',
-  ]);
-  state = { ...state, completedChapters: ['aladin_1'] };
+  // 15 of 32 (12 stages + 3 chapters) => 47% >= 45% -> Marchand
+  state = {
+    ...state,
+    completedPathStages: ALL_ALPHABET_STAGE_IDS.slice(0, 12),
+    completedChapters: ['aladin_1', 'aladin_2', 'aladin_3'],
+  };
   assert.equal(computeRank(state).rank, 'Marchand');
 
   // Spending coins in shop does not affect rank
@@ -131,26 +150,34 @@ test('ranks progress from Voyageur to Sultan by percentage and never drop when s
   assert.equal(computeRank(afterBuy).rank, 'Marchand');
   assert.equal(computeRank(afterBuy).currentScore, computeRank(state).currentScore);
 
-  // 10 of 14 => 71% >= 70% -> Vizir
-  state = recordCorrectItemAnswers(afterBuy, [
-    'word_bint', 'word_bint',
-    'word_nabat', 'word_nabat',
-    'phrase_marhaba', 'phrase_marhaba',
-  ]);
+  // 23 of 32 (18 stages + 5 chapters) => 72% >= 70% -> Vizir
+  state = {
+    ...afterBuy,
+    completedPathStages: ALL_ALPHABET_STAGE_IDS.slice(0, 18),
+    completedChapters: ['aladin_1', 'aladin_2', 'aladin_3', 'aladin_4', 'aladin_5'],
+  };
   assert.equal(computeRank(state).rank, 'Vizir');
 
-  // 14 of 14 => 100% -> Sultan
-  state = recordCorrectItemAnswers(state, [
-    'phrase_salam', 'phrase_salam',
-    'phrase_sabah', 'phrase_sabah',
-    'phrase_chokran', 'phrase_chokran',
-    'phrase_naam_la', 'phrase_naam_la',
-  ]);
+  // 32 of 32 (all 25 stages + all 7 chapters) => 100% -> Sultan
+  state = {
+    ...state,
+    completedPathStages: [...ALL_ALPHABET_STAGE_IDS],
+    completedChapters: [...AVAILABLE_CHAPTER_IDS],
+  };
   assert.equal(computeRank(state).currentScore, 100);
   assert.equal(computeRank(state).rank, 'Sultan');
 });
 
-test('shop purchase deducts coins, prevents duplicates, and toggles equip', () => {
+test('completePathStage restores +1 energy capped at maxEnergy', () => {
+  const low = createInitialPlayerState({ energy: 0 });
+  const after = completePathStage(low, 'alpha_1_1', ['letter_alif']);
+  assert.equal(after.energy, 1);
+
+  const full = createInitialPlayerState({ energy: 5 });
+  assert.equal(completePathStage(full, 'alpha_1_2', []).energy, 5);
+});
+
+test('shop purchase deducts coins, seeds 3 joker charges, supports recharge, and reset returns 0%', () => {
   let state = createInitialPlayerState({ coins: 12 });
   const fail = purchaseShopItem(state, 'shop_carpet', 15);
   assert.equal(fail.ok, false);
@@ -160,9 +187,27 @@ test('shop purchase deducts coins, prevents duplicates, and toggles equip', () =
   assert.equal(ok.nextState.coins, 2);
   assert.deepEqual(ok.nextState.ownedShopItems, ['shop_lamp']);
   assert.deepEqual(ok.nextState.equippedShopItems, ['shop_lamp']);
+  assert.equal(getShopItemCharges(ok.nextState, 'shop_lamp'), 3);
+
+  const depleted = {
+    ...ok.nextState,
+    coins: 6,
+    shopPowerCharges: { shop_lamp: 0 },
+  };
+  const recharged = rechargeShopItem(depleted, 'shop_lamp', 5);
+  assert.equal(recharged.ok, true);
+  assert.equal(recharged.nextState.coins, 1);
+  assert.equal(getShopItemCharges(recharged.nextState, 'shop_lamp'), 3);
 
   const toggled = toggleEquipShopItem(ok.nextState, 'shop_lamp');
   assert.deepEqual(toggled.equippedShopItems, []);
+
+  const reset = resetPlayerProgress();
+  assert.equal(reset.coins, 0);
+  assert.equal(reset.hasOnboarded, true);
+  assert.deepEqual(reset.ownedShopItems, []);
+  assert.deepEqual(reset.completedPathStages, []);
+  assert.deepEqual(reset.completedChapters, []);
 });
 
 test('prologue quiz has 6 questions including trace question', () => {

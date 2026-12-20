@@ -51,28 +51,28 @@ test('resolveMusicTrack maps every app screen to its contextual track', () => {
   );
 });
 
-test('computeTargetMusicVolume applies 25% default, 5% ducking, and muting', () => {
-  assert.equal(DEFAULT_MUSIC_VOLUME, 0.25);
-  assert.equal(DUCKED_MUSIC_VOLUME, 0.05);
+test('computeTargetMusicVolume applies 10% default, 2% ducking, and muting', () => {
+  assert.equal(DEFAULT_MUSIC_VOLUME, 0.1);
+  assert.equal(DUCKED_MUSIC_VOLUME, 0.02);
 
   assert.equal(
-    computeTargetMusicVolume({ enabled: true, volumePercent: 25, ducked: false }),
-    0.25
+    computeTargetMusicVolume({ enabled: true, volumePercent: 10, ducked: false }),
+    0.1
   );
   assert.equal(
-    computeTargetMusicVolume({ enabled: true, volumePercent: 25, ducked: true }),
-    0.05
+    computeTargetMusicVolume({ enabled: true, volumePercent: 10, ducked: true }),
+    0.02
   );
   assert.equal(
     computeTargetMusicVolume({ enabled: true, volumePercent: 80, ducked: true }),
-    0.05
+    0.02
   );
   assert.equal(
-    computeTargetMusicVolume({ enabled: true, volumePercent: 3, ducked: true }),
-    0.03
+    computeTargetMusicVolume({ enabled: true, volumePercent: 1, ducked: true }),
+    0.01
   );
   assert.equal(
-    computeTargetMusicVolume({ enabled: false, volumePercent: 25, ducked: false }),
+    computeTargetMusicVolume({ enabled: false, volumePercent: 10, ducked: false }),
     0
   );
   assert.equal(
@@ -82,10 +82,10 @@ test('computeTargetMusicVolume applies 25% default, 5% ducking, and muting', () 
 });
 
 test('interpolateFadeVolume ramps smoothly and clamps bounds', () => {
-  assert.equal(interpolateFadeVolume(0, 0.25, 0, 1000), 0);
-  assert.equal(interpolateFadeVolume(0, 0.25, 500, 1000), 0.125);
-  assert.equal(interpolateFadeVolume(0, 0.25, 1000, 1000), 0.25);
-  assert.equal(interpolateFadeVolume(0, 0.25, 1600, 1000), 0.25);
-  assert.equal(interpolateFadeVolume(0.25, 0, 500, 1000), 0.125);
-  assert.equal(interpolateFadeVolume(0.25, 0, 1200, 1000), 0);
+  assert.equal(interpolateFadeVolume(0, 0.1, 0, 1000), 0);
+  assert.equal(interpolateFadeVolume(0, 0.1, 500, 1000), 0.05);
+  assert.equal(interpolateFadeVolume(0, 0.1, 1000, 1000), 0.1);
+  assert.equal(interpolateFadeVolume(0, 0.1, 1600, 1000), 0.1);
+  assert.equal(interpolateFadeVolume(0.1, 0, 500, 1000), 0.05);
+  assert.equal(interpolateFadeVolume(0.1, 0, 1200, 1000), 0);
 });

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Compass,
-  Tv,
   BookOpen,
   Sparkles,
   ChevronLeft,
@@ -16,7 +15,8 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { SpeakerIcon } from '../ui/SpeakerIcon';
-import { PlayerState, PowerId } from '../../game/engine';
+import { JokerPowerBar } from '../ui/JokerPowerBar';
+import { JokerPowerId, PlayerState, PowerId } from '../../game/engine';
 import {
   applyChapter2MotherChoice,
   applyChapter2NameChoice,
@@ -110,10 +110,10 @@ import { getArabicSpeechStatus, speakArabic, SpeechStatus } from '../../utils/sp
 interface AventureScreenProps {
   state: PlayerState;
   onSpendEnergy: (amount?: number) => boolean;
-  onWatchAdReward: () => void;
   onRewardCoins: (amount: number, reason: string) => void;
   onCompleteChapter: (chapterId: string) => void;
   onUsePower: (powerId: PowerId) => boolean;
+  onConsumeJoker?: (jokerId: JokerPowerId) => boolean;
   onToggleReadingHints: () => void;
   onGoToLearn: (chapter?: 'prologue' | 'aladin_1') => void;
 }
@@ -121,9 +121,9 @@ interface AventureScreenProps {
 export const AventureScreen: React.FC<AventureScreenProps> = ({
   state,
   onSpendEnergy,
-  onWatchAdReward,
   onRewardCoins,
   onCompleteChapter,
+  onConsumeJoker,
   onToggleReadingHints,
   onGoToLearn,
 }) => {
@@ -149,7 +149,6 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
     createInitialChapter7State(state.completedChapters.includes(CHAPTER_7_ID))
   );
   const [showZeroEnergy, setShowZeroEnergy] = useState(false);
-  const [adSecondsLeft, setAdSecondsLeft] = useState<number | null>(null);
   const [openTranslations, setOpenTranslations] = useState<Record<string, boolean>>({});
   const [langueDorActive, setLangueDorActive] = useState(false);
   const [speechStatus, setSpeechStatus] = useState<SpeechStatus>(() => getArabicSpeechStatus());
@@ -170,19 +169,21 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
   const ch7Unlocked = isChapter7Unlocked(state);
   const ch7AlreadyDone = state.completedChapters.includes(CHAPTER_7_ID);
 
-  useEffect(() => {
-    if (adSecondsLeft === null) return;
-    if (adSecondsLeft <= 0) {
-      onWatchAdReward();
-      setAdSecondsLeft(null);
-      setShowZeroEnergy(false);
+  const handleStoryJoker = (jokerId: JokerPowerId) => {
+    if (jokerId === 'reading') {
+      if (!state.showReadingHints) {
+        onConsumeJoker?.('reading');
+        onToggleReadingHints();
+      }
       return;
     }
-    const timer = window.setTimeout(() => {
-      setAdSecondsLeft((s) => (s !== null ? s - 1 : null));
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [adSecondsLeft, onWatchAdReward]);
+    if (jokerId === 'translation') {
+      if (!langueDorActive) {
+        onConsumeJoker?.('translation');
+      }
+      setLangueDorActive((v) => !v);
+    }
+  };
 
   const handlePlaySpeech = (e: React.MouseEvent, text: string) => {
     e.stopPropagation();
@@ -539,29 +540,13 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
     }
   }, [comic.chapterCompleted, onCompleteChapter]);
 
-  // Ad Simulation Screen
-  if (adSecondsLeft !== null) {
-    return (
-      <div className="arabesque-panel rounded-3xl p-6 sm:p-8 text-center space-y-5 max-w-lg mx-auto">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FB923C]/20 border border-[#FB923C]/50">
-          <Tv className="w-8 h-8 text-[#FB923C]" />
-        </div>
-        <h2 className="font-display text-xl font-bold text-[#FDE68A]">Pause des caravanes…</h2>
-        <p className="text-sm text-[#E2D9C5]">
-          La lanterne se recharge pendant l&apos;annonce. Tu recevras{' '}
-          <span className="font-bold text-[#FB923C]">+2 énergie</span> dans un instant.
-        </p>
-        <div className="text-4xl font-display font-bold text-[#F5C542] tabular-nums">
-          {adSecondsLeft} s
-        </div>
-      </div>
-    );
-  }
-
-  // Zero Energy Screen
+  // Zero Energy Screen (no simulated ads — earn energy through Apprendre exercises)
   if (showZeroEnergy || (activeChapter === null && prepChapter === null && state.energy === 0)) {
     return (
-      <div className="arabesque-panel rounded-3xl p-6 text-center space-y-5">
+      <div
+        data-testid="zero-energy-screen"
+        className="arabesque-panel rounded-3xl p-6 text-center space-y-5"
+      >
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FB923C]/15 border border-[#FB923C]/40 p-2">
           <GameIcon name="flame" className="w-10 h-10" />
         </div>
@@ -569,26 +554,21 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
           <h2 className="font-display text-2xl font-bold text-[#FDE68A]">
             Plus d&apos;énergie pour tourner la page
           </h2>
-          <p className="text-sm text-[#D6CEBA] max-w-md mx-auto">
-            Chaque page de bande dessinée coûte 1 flamme d&apos;énergie. Recharge ta lanterne pour continuer la lecture !
+          <p className="text-sm text-[#D6CEBA] max-w-md mx-auto leading-relaxed">
+            Chaque nouvelle page de conte utilise 1 flamme d&apos;énergie. Termine ou révise un
+            exercice dans l&apos;onglet « Apprendre » pour regagner immédiatement de l&apos;énergie
+            (+1 flamme par étape, +3 par quiz) et débloquer la suite du conte !
           </p>
         </div>
         <div className="flex flex-col sm:flex-row justify-center gap-3">
           <button
             type="button"
-            onClick={() => setAdSecondsLeft(5)}
-            className="min-h-[48px] px-5 py-3 rounded-2xl gold-cta font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Tv className="w-4 h-4" />
-            <span>Regarder une pub (+2 énergie)</span>
-          </button>
-          <button
-            type="button"
+            data-testid="zero-energy-go-learn-btn"
             onClick={() => onGoToLearn('prologue')}
-            className="min-h-[48px] px-5 py-3 rounded-2xl border border-[#2DD4BF]/50 bg-[#0F2C3D] text-[#CCFBF1] font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="min-h-[48px] px-6 py-3 rounded-2xl gold-cta font-display font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <BookOpen className="w-4 h-4" />
-            <span>Retourner apprendre (+3 énergie par quiz)</span>
+            <span>Réviser dans « Apprendre »</span>
           </button>
         </div>
       </div>
@@ -1388,26 +1368,21 @@ export const AventureScreen: React.FC<AventureScreenProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {state.powers.tongue.unlocked && (
-            <button
-              type="button"
-              onClick={() => setLangueDorActive((v) => !v)}
-              aria-pressed={langueDorActive}
-              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                langueDorActive
-                  ? 'border-[#F5C542] bg-[#F5C542]/20 text-[#FDE68A]'
-                  : 'border-[#F5C542]/35 bg-[#191538] text-[#E2D9C5]'
-              }`}
-            >
-              <GameIcon name="tongue" className="w-4 h-4" />
-              <span>Langue d&apos;or</span>
-            </button>
-          )}
+          <JokerPowerBar
+            state={state}
+            availableIds={['reading', 'translation']}
+            activeIds={{
+              reading: state.showReadingHints,
+              translation: langueDorActive,
+            }}
+            onUseJoker={handleStoryJoker}
+            compact
+          />
           <button
             type="button"
             onClick={onToggleReadingHints}
             aria-label={state.showReadingHints ? 'Cacher la lecture latine' : 'Afficher la lecture latine'}
-            className="min-h-[38px] px-2.5 rounded-xl border border-white/15 bg-[#141842] text-xs font-bold text-[#D6CEBA] inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[36px] px-2.5 rounded-xl border border-white/15 bg-[#141842] text-xs font-bold text-[#D6CEBA] inline-flex items-center gap-1 cursor-pointer"
           >
             {state.showReadingHints ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">

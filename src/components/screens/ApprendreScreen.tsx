@@ -20,11 +20,13 @@ import {
 import { ILLUSTRATIONS } from '../../data/illustrations';
 import {
   computeRank,
+  JokerPowerId,
   PlayerState,
   PowerId,
   QuizSessionState,
   stepQuizSession,
 } from '../../game/engine';
+import { getEliminatedOptionIds, getFirstLetterHint } from '../../game/jokers';
 import {
   ALL_ARABIC_LETTERS,
   ALPHABET_MAPS,
@@ -37,6 +39,7 @@ import {
 import { getLockedStageNotice } from '../../game/lessonPhases';
 import { getArabicSpeechStatus, speakArabic, SpeechStatus } from '../../utils/speech';
 import { AudioPlayButton } from '../ui/AudioPlayButton';
+import { JokerPowerBar } from '../ui/JokerPowerBar';
 import { ProgressiveImage } from '../ui/ProgressiveImage';
 import { WritingCanvas } from '../ui/WritingCanvas';
 import { GameIcon, RankMedallion } from '../art/GameAssets';
@@ -56,6 +59,7 @@ interface ApprendreScreenProps {
   onRewardCoins: (amount: number, reason: string) => void;
   onRewardReviewCoin: (amount: number, reason: string) => { awarded: number; dailyEarned: number };
   onUsePower: (powerId: PowerId) => boolean;
+  onConsumeJoker?: (jokerId: JokerPowerId) => boolean;
   onRecordWritingLetterError: (letterId: string) => void;
   onSetWritingReviewRound: (round: number) => void;
   onRecordFailedReviewWord: (wordId: string) => void;
@@ -75,6 +79,7 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
   onRewardCoins,
   onRewardReviewCoin,
   onUsePower,
+  onConsumeJoker,
   onRecordWritingLetterError,
   onSetWritingReviewRound,
   onRecordFailedReviewWord,
@@ -133,6 +138,8 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
   } | null>(null);
   const [revealedEyeForQ, setRevealedEyeForQ] = useState<Record<string, boolean>>({});
   const [revealedTongueForQ, setRevealedTongueForQ] = useState<Record<string, boolean>>({});
+  const [eliminatedForQ, setEliminatedForQ] = useState<Record<string, string[]>>({});
+  const [firstLetterHintForQ, setFirstLetterHintForQ] = useState<Record<string, string>>({});
   const [quizRewardSummary, setQuizRewardSummary] = useState<{
     quizId: 'prologue_quiz' | 'aladin_1_quiz';
     mistakes: number;
@@ -466,50 +473,57 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
             </div>
 
             <div className="p-5 sm:p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-2.5">
               <p className="text-xs font-bold text-[#2DD4BF]">
                 {activeQuizId === 'prologue_quiz'
                   ? 'Épreuve des clés de Shéhérazade'
                   : 'Épreuve du marché de l’oasis'}
               </p>
-              {/* Powers usable in quiz */}
-              <div className="flex items-center gap-2">
-                {state.powers.eye.unlocked && (
-                  <button
-                    type="button"
-                    disabled={state.powers.eye.uses <= 0 || revealedEyeForQ[currentQuestion.id]}
-                    onClick={() => {
-                      if (onUsePower('eye')) {
-                        setRevealedEyeForQ((prev) => ({ ...prev, [currentQuestion.id]: true }));
-                      }
-                    }}
-                    className="min-h-[40px] px-3 rounded-xl border border-[#2DD4BF]/45 bg-[#0F2C3D] text-xs font-bold text-[#99F6E4] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <GameIcon name="eye" className="w-5 h-5" />
-                    <span>Œil du lecteur ({state.powers.eye.uses}/3)</span>
-                  </button>
-                )}
-                {state.powers.tongue.unlocked && (
-                  <button
-                    type="button"
-                    disabled={
-                      state.powers.tongue.uses <= 0 || revealedTongueForQ[currentQuestion.id]
+              <JokerPowerBar
+                state={state}
+                availableIds={['reading', 'translation', 'fifty_fifty']}
+                activeIds={{
+                  reading: Boolean(revealedEyeForQ[currentQuestion.id]),
+                  translation: Boolean(revealedTongueForQ[currentQuestion.id]),
+                  fifty_fifty: Boolean(
+                    eliminatedForQ[currentQuestion.id]?.length ||
+                      firstLetterHintForQ[currentQuestion.id]
+                  ),
+                }}
+                onUseJoker={(jokerId) => {
+                  const consumed =
+                    onConsumeJoker?.(jokerId) ??
+                    (jokerId === 'reading'
+                      ? onUsePower('eye')
+                      : jokerId === 'translation'
+                      ? onUsePower('tongue')
+                      : false);
+                  if (!consumed) return;
+                  if (jokerId === 'reading') {
+                    setRevealedEyeForQ((prev) => ({ ...prev, [currentQuestion.id]: true }));
+                  } else if (jokerId === 'translation') {
+                    setRevealedTongueForQ((prev) => ({ ...prev, [currentQuestion.id]: true }));
+                  } else if (jokerId === 'fifty_fifty' && currentQuestion.options && currentQuestion.correctOptionId) {
+                    const eliminated = getEliminatedOptionIds(
+                      currentQuestion.options,
+                      currentQuestion.correctOptionId,
+                      2
+                    );
+                    if (eliminated.length > 0) {
+                      setEliminatedForQ((prev) => ({ ...prev, [currentQuestion.id]: eliminated }));
                     }
-                    onClick={() => {
-                      if (onUsePower('tongue')) {
-                        setRevealedTongueForQ((prev) => ({
-                          ...prev,
-                          [currentQuestion.id]: true,
-                        }));
-                      }
-                    }}
-                    className="min-h-[40px] px-3 rounded-xl border border-[#F5C542]/45 bg-[#2A1E0A] text-xs font-bold text-[#FDE68A] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <GameIcon name="tongue" className="w-5 h-5" />
-                    <span>Langue d&apos;or ({state.powers.tongue.uses}/3)</span>
-                  </button>
-                )}
-              </div>
+                    const correctOpt = currentQuestion.options.find(
+                      (o) => o.id === currentQuestion.correctOptionId
+                    );
+                    if (correctOpt && eliminated.length < 2) {
+                      setFirstLetterHintForQ((prev) => ({
+                        ...prev,
+                        [currentQuestion.id]: getFirstLetterHint(correctOpt.label),
+                      }));
+                    }
+                  }
+                }}
+              />
             </div>
 
             {/* Question Prompt */}
@@ -566,6 +580,15 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                   </span>
                 </div>
               )}
+              {firstLetterHintForQ[currentQuestion.id] && (
+                <div className="rounded-xl border border-[#F5C542]/45 bg-[#2A1E0A]/80 px-3.5 py-2.5 text-sm text-[#FDE68A] flex items-center gap-2">
+                  <GameIcon name="lamp" className="w-5 h-5" />
+                  <span>
+                    <span className="font-bold">Lampe merveilleuse :</span> la réponse commence par «{' '}
+                    <span className="font-bold text-base">{firstLetterHintForQ[currentQuestion.id]}</span> »
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Trace OR Multiple Choice */}
@@ -580,11 +603,14 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {currentQuestion.options?.map((opt) => {
+                  const isEliminated = (eliminatedForQ[currentQuestion.id] ?? []).includes(opt.id);
                   const isChosen = selectedOption === opt.id;
                   const isRightOpt = opt.id === currentQuestion.correctOptionId;
                   let btnStyle =
                     'border-[#F5C542]/30 bg-[#0B102B] text-[#F8F4E8] hover:border-[#F5C542]';
-                  if (quizFeedback) {
+                  if (isEliminated && !quizFeedback) {
+                    btnStyle = 'border-white/5 bg-[#090D24]/40 text-[#64748B] line-through opacity-35';
+                  } else if (quizFeedback) {
                     if (isRightOpt) {
                       btnStyle = 'border-[#2DD4BF] bg-[#0F3D38] text-[#CCFBF1]';
                     } else if (isChosen && !quizFeedback.correct) {
@@ -595,7 +621,7 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={Boolean(quizFeedback)}
+                      disabled={Boolean(quizFeedback) || isEliminated}
                       onClick={() => handleAnswerChoice(opt.id)}
                       className={`min-h-[56px] rounded-2xl border px-4 py-3 text-center transition cursor-pointer disabled:cursor-default ${btnStyle}`}
                     >
@@ -878,6 +904,7 @@ export const ApprendreScreen: React.FC<ApprendreScreenProps> = ({
                 }
                 onExerciseOpenChange={setIsInStageExercise}
                 onStageRewardCelebration={onStageRewardCelebration}
+                onConsumeJoker={onConsumeJoker}
               />
             );
           })()}

@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { SpeakerIcon } from '../ui/SpeakerIcon';
 import { getLessonItemIllustration } from '../../data/illustrations';
-import { PlayerState } from '../../game/engine';
+import { JokerPowerId, PlayerState } from '../../game/engine';
+import { getEliminatedOptionIds, getFirstLetterHint } from '../../game/jokers';
 import { PathChapterId, ResolvedPathStage } from '../../game/learningPath';
 import {
   buildBlindTrainingQuestions,
@@ -30,6 +31,7 @@ import {
   MAX_EXAM_HEARTS,
 } from '../../game/lessonPhases';
 import { SpeechStatus } from '../../utils/speech';
+import { JokerPowerBar } from '../ui/JokerPowerBar';
 import { ProgressiveImage } from '../ui/ProgressiveImage';
 import { WritingCanvas } from '../ui/WritingCanvas';
 
@@ -47,6 +49,7 @@ interface StageExerciseViewProps {
   onCreditMastery: (itemIds: string[]) => void;
   onStageExamPassed: (stage: ResolvedPathStage, heartsRemaining: number) => void;
   onStageExamFailed: (stageId: string) => void;
+  onConsumeJoker?: (jokerId: JokerPowerId) => boolean;
   nextAlphabetMapLabel?: string;
   onAdvanceToNextMap?: () => void;
 }
@@ -62,6 +65,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   onCreditMastery,
   onStageExamPassed,
   onStageExamFailed,
+  onConsumeJoker,
   nextAlphabetMapLabel,
   onAdvanceToNextMap,
 }) => {
@@ -91,8 +95,22 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   const [examIdx, setExamIdx] = useState(0);
   const [examHearts, setExamHearts] = useState(MAX_EXAM_HEARTS);
   const [examSelected, setExamSelected] = useState<string | null>(null);
-  const [examFeedback, setExamFeedback] = useState<{ correct: boolean } | null>(null);
+  const [examFeedback, setExamFeedback] = useState<{ correct: boolean; shielded?: boolean } | null>(null);
   const [examFinishedHearts, setExamFinishedHearts] = useState<number | null>(null);
+
+  // Per-question joker state (resets on question change)
+  const [readingClueActive, setReadingClueActive] = useState(false);
+  const [translationClueActive, setTranslationClueActive] = useState(false);
+  const [eliminatedIds, setEliminatedIds] = useState<string[]>([]);
+  const [firstLetterClue, setFirstLetterClue] = useState('');
+  const [shieldActive, setShieldActive] = useState(false);
+
+  const clearQuestionJokers = () => {
+    setReadingClueActive(false);
+    setTranslationClueActive(false);
+    setEliminatedIds([]);
+    setFirstLetterClue('');
+  };
 
   const onSpeakRef = useRef(onSpeak);
   onSpeakRef.current = onSpeak;
@@ -116,6 +134,8 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
     setExamSelected(null);
     setExamFeedback(null);
     setExamFinishedHearts(null);
+    clearQuestionJokers();
+    setShieldActive(false);
   };
 
   useEffect(() => {
@@ -219,6 +239,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   };
 
   const handleNextPairQuiz = () => {
+    clearQuestionJokers();
     if (pairQuizIdx + 1 < pairQuestions.length) {
       setPairQuizIdx((idx) => idx + 1);
       setPairQuizSelected(null);
@@ -232,6 +253,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
 
   const startTrainingPhase = () => {
     if (!allPairsCompleted) return;
+    clearQuestionJokers();
     setPhase('training');
     setTrainingIdx(0);
     setTrainingSelected(null);
@@ -239,6 +261,8 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   };
 
   const startExamPhase = () => {
+    clearQuestionJokers();
+    setShieldActive(false);
     setPhase('exam');
     setExamIdx(0);
     setExamHearts(MAX_EXAM_HEARTS);
@@ -255,6 +279,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
   };
 
   const handleNextTraining = () => {
+    clearQuestionJokers();
     if (trainingIdx + 1 < trainingQuestions.length) {
       setTrainingIdx((idx) => idx + 1);
       setTrainingSelected(null);
@@ -269,12 +294,18 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
     setExamSelected(optionId);
     const isCorrect = optionId === currentExamQ.correctOptionId;
     if (!isCorrect) {
+      if (shieldActive) {
+        setShieldActive(false);
+        setExamFeedback({ correct: false, shielded: true });
+        return;
+      }
       setExamHearts((h) => Math.max(0, h - 1));
     }
     setExamFeedback({ correct: isCorrect });
   };
 
   const handleNextExam = () => {
+    clearQuestionJokers();
     if (examIdx + 1 < examQuestions.length) {
       setExamIdx((idx) => idx + 1);
       setExamSelected(null);
@@ -287,6 +318,31 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
       } else {
         onStageExamFailed(stage.id);
       }
+    }
+  };
+
+  const activateJokerForQuestion = (
+    jokerId: JokerPowerId,
+    options: { id: string; label: string }[],
+    correctOptionId: string
+  ) => {
+    if (!onConsumeJoker) return;
+    if (!onConsumeJoker(jokerId)) return;
+    if (jokerId === 'reading') {
+      setReadingClueActive(true);
+    } else if (jokerId === 'translation') {
+      setTranslationClueActive(true);
+    } else if (jokerId === 'fifty_fifty') {
+      const eliminated = getEliminatedOptionIds(options, correctOptionId, 2);
+      if (eliminated.length > 0) {
+        setEliminatedIds(eliminated);
+      }
+      if (eliminated.length < 2) {
+        const rightOpt = options.find((o) => o.id === correctOptionId);
+        if (rightOpt) setFirstLetterClue(getFirstLetterHint(rightOpt.label));
+      }
+    } else if (jokerId === 'shield') {
+      setShieldActive(true);
     }
   };
 
@@ -753,6 +809,51 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                       </div>
                     )}
 
+                    <JokerPowerBar
+                      state={state}
+                      availableIds={['reading', 'translation', 'fifty_fifty']}
+                      activeIds={{
+                        reading: readingClueActive,
+                        translation: translationClueActive,
+                        fifty_fifty: eliminatedIds.length > 0 || Boolean(firstLetterClue),
+                      }}
+                      disabledIds={{
+                        reading: Boolean(pairQuizFeedback),
+                        translation: Boolean(pairQuizFeedback),
+                        fifty_fifty: Boolean(pairQuizFeedback),
+                      }}
+                      onUseJoker={(jokerId) =>
+                        activateJokerForQuestion(
+                          jokerId,
+                          currentPairQ.options,
+                          currentPairQ.correctOptionId
+                        )
+                      }
+                    />
+
+                    {(readingClueActive || translationClueActive || firstLetterClue) && (
+                      <div className="rounded-xl border border-[#2DD4BF]/40 bg-[#0F2C3D]/80 px-3.5 py-2.5 text-xs text-[#CCFBF1] space-y-1">
+                        {readingClueActive && (
+                          <p>
+                            <strong className="text-[#5EEAD4]">Phonétique :</strong>{' '}
+                            {currentPairQ.reminder.pronunciation}
+                          </p>
+                        )}
+                        {translationClueActive && (
+                          <p>
+                            <strong className="text-[#FDE68A]">Indice :</strong>{' '}
+                            {currentPairQ.reminder.visualTip}
+                          </p>
+                        )}
+                        {firstLetterClue && (
+                          <p>
+                            <strong className="text-[#FDE68A]">Lampe :</strong> commence par «{' '}
+                            <span className="font-bold">{firstLetterClue}</span> »
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     <div
                       data-testid="pair-quiz-options"
                       className={`grid gap-2.5 ${
@@ -760,11 +861,14 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                       }`}
                     >
                       {currentPairQ.options.map((opt) => {
+                        const isEliminated = eliminatedIds.includes(opt.id);
                         const isChosen = pairQuizSelected === opt.id;
                         const isRight = opt.id === currentPairQ.correctOptionId;
                         let cls =
                           'border-[#F5C542]/30 bg-[#121740] text-[#F8F4E8] hover:border-[#F5C542]';
-                        if (pairQuizFeedback) {
+                        if (isEliminated && !pairQuizFeedback) {
+                          cls = 'border-white/5 bg-[#090D24]/40 text-[#64748B] line-through opacity-35';
+                        } else if (pairQuizFeedback) {
                           if (isRight) {
                             cls = 'border-[#10B981] bg-[#064E3B] text-[#ECFDF5]';
                           } else if (isChosen && !pairQuizFeedback.correct) {
@@ -777,7 +881,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                           <button
                             key={opt.id}
                             type="button"
-                            disabled={Boolean(pairQuizFeedback)}
+                            disabled={Boolean(pairQuizFeedback) || isEliminated}
                             onClick={() => handleAnswerPairQuiz(opt.id)}
                             className={`min-h-[56px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                           >
@@ -941,6 +1045,51 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 </div>
               )}
 
+              <JokerPowerBar
+                state={state}
+                availableIds={['reading', 'translation', 'fifty_fifty']}
+                activeIds={{
+                  reading: readingClueActive,
+                  translation: translationClueActive,
+                  fifty_fifty: eliminatedIds.length > 0 || Boolean(firstLetterClue),
+                }}
+                disabledIds={{
+                  reading: Boolean(trainingFeedback),
+                  translation: Boolean(trainingFeedback),
+                  fifty_fifty: Boolean(trainingFeedback),
+                }}
+                onUseJoker={(jokerId) =>
+                  activateJokerForQuestion(
+                    jokerId,
+                    currentTrainingQ.options,
+                    currentTrainingQ.correctOptionId
+                  )
+                }
+              />
+
+              {(readingClueActive || translationClueActive || firstLetterClue) && (
+                <div className="rounded-xl border border-[#2DD4BF]/40 bg-[#0F2C3D]/80 px-3.5 py-2.5 text-xs text-[#CCFBF1] space-y-1">
+                  {readingClueActive && (
+                    <p>
+                      <strong className="text-[#5EEAD4]">Phonétique :</strong>{' '}
+                      {currentTrainingQ.reminder.pronunciation}
+                    </p>
+                  )}
+                  {translationClueActive && (
+                    <p>
+                      <strong className="text-[#FDE68A]">Indice :</strong>{' '}
+                      {currentTrainingQ.reminder.visualTip}
+                    </p>
+                  )}
+                  {firstLetterClue && (
+                    <p>
+                      <strong className="text-[#FDE68A]">Lampe :</strong> commence par «{' '}
+                      <span className="font-bold">{firstLetterClue}</span> »
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Answer Options (zero Latin hints on Arabic options) */}
               <div
                 data-testid="training-options"
@@ -953,11 +1102,14 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 }`}
               >
                 {currentTrainingQ.options.map((opt) => {
+                  const isEliminated = eliminatedIds.includes(opt.id);
                   const isChosen = trainingSelected === opt.id;
                   const isRight = opt.id === currentTrainingQ.correctOptionId;
                   let cls =
                     'border-[#F5C542]/30 bg-[#121740] text-[#F8F4E8] hover:border-[#F5C542]';
-                  if (trainingFeedback) {
+                  if (isEliminated && !trainingFeedback) {
+                    cls = 'border-white/5 bg-[#090D24]/40 text-[#64748B] line-through opacity-35';
+                  } else if (trainingFeedback) {
                     if (isRight) {
                       cls = 'border-[#10B981] bg-[#064E3B] text-[#ECFDF5]';
                     } else if (isChosen && !trainingFeedback.correct) {
@@ -970,7 +1122,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={Boolean(trainingFeedback)}
+                      disabled={Boolean(trainingFeedback) || isEliminated}
                       onClick={() => handleAnswerTraining(opt.id)}
                       className={`min-h-[54px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                     >
@@ -1119,6 +1271,53 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 </div>
               ) : null}
 
+              <JokerPowerBar
+                state={state}
+                availableIds={['reading', 'translation', 'fifty_fifty', 'shield']}
+                activeIds={{
+                  reading: readingClueActive,
+                  translation: translationClueActive,
+                  fifty_fifty: eliminatedIds.length > 0 || Boolean(firstLetterClue),
+                  shield: shieldActive,
+                }}
+                disabledIds={{
+                  reading: Boolean(examFeedback),
+                  translation: Boolean(examFeedback),
+                  fifty_fifty: Boolean(examFeedback),
+                  shield: Boolean(examFeedback),
+                }}
+                onUseJoker={(jokerId) =>
+                  activateJokerForQuestion(
+                    jokerId,
+                    currentExamQ.options,
+                    currentExamQ.correctOptionId
+                  )
+                }
+              />
+
+              {(readingClueActive || translationClueActive || firstLetterClue) && (
+                <div className="rounded-xl border border-[#2DD4BF]/40 bg-[#0F2C3D]/80 px-3.5 py-2.5 text-xs text-[#CCFBF1] space-y-1">
+                  {readingClueActive && (
+                    <p>
+                      <strong className="text-[#5EEAD4]">Phonétique :</strong>{' '}
+                      {currentExamQ.reminder.pronunciation}
+                    </p>
+                  )}
+                  {translationClueActive && (
+                    <p>
+                      <strong className="text-[#FDE68A]">Indice :</strong>{' '}
+                      {currentExamQ.reminder.visualTip}
+                    </p>
+                  )}
+                  {firstLetterClue && (
+                    <p>
+                      <strong className="text-[#FDE68A]">Lampe :</strong> commence par «{' '}
+                      <span className="font-bold">{firstLetterClue}</span> »
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div
                 data-testid="exam-options"
                 className={`grid gap-2.5 ${
@@ -1132,11 +1331,14 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 }`}
               >
                 {currentExamQ.options.map((opt) => {
+                  const isEliminated = eliminatedIds.includes(opt.id);
                   const isChosen = examSelected === opt.id;
                   const isRight = opt.id === currentExamQ.correctOptionId;
                   let cls =
                     'border-[#F5C542]/30 bg-[#121740] text-[#F8F4E8] hover:border-[#F5C542]';
-                  if (examFeedback) {
+                  if (isEliminated && !examFeedback) {
+                    cls = 'border-white/5 bg-[#090D24]/40 text-[#64748B] line-through opacity-35';
+                  } else if (examFeedback) {
                     if (isChosen && examFeedback.correct) {
                       cls = 'border-[#10B981] bg-[#064E3B] text-[#ECFDF5]';
                     } else if (isChosen && !examFeedback.correct) {
@@ -1151,7 +1353,7 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={Boolean(examFeedback)}
+                      disabled={Boolean(examFeedback) || isEliminated}
                       onClick={() => handleAnswerExam(opt.id)}
                       className={`min-h-[54px] rounded-xl border px-3 py-2 text-center transition cursor-pointer disabled:cursor-default ${cls}`}
                     >
@@ -1170,13 +1372,15 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                 })}
               </div>
 
-              {/* Exam Feedback: NO visual help or hints; strictly tracks heart loss & advances */}
+              {/* Exam Feedback: tracks heart loss or shield save & advances */}
               {examFeedback && (
                 <div
                   role="status"
                   className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     examFeedback.correct
                       ? 'border-[#10B981]/60 bg-[#064E3B]/80 text-[#D1FAE5]'
+                      : examFeedback.shielded
+                      ? 'border-[#2DD4BF]/65 bg-[#0F2C3D]/90 text-[#CCFBF1]'
                       : 'border-[#FB7185]/60 bg-[#3F121D]/90 text-[#FFE4E6]'
                   }`}
                 >
@@ -1185,6 +1389,11 @@ export const StageExerciseView: React.FC<StageExerciseViewProps> = ({
                       <>
                         <CheckCircle2 className="w-5 h-5 text-[#34D399] shrink-0" />
                         <span>Bonne réponse !</span>
+                      </>
+                    ) : examFeedback.shielded ? (
+                      <>
+                        <Sparkles className="w-5 h-5 text-[#5EEAD4] shrink-0" />
+                        <span>Bouclier activé ! Aucun cœur perdu ({examHearts}/3).</span>
                       </>
                     ) : (
                       <>

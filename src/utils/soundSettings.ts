@@ -5,11 +5,12 @@ export interface SoundSettings {
 }
 
 export const SOUND_SETTINGS_KEY = 'layali_sound_settings_v1';
+const CURRENT_DEFAULT_VOLUME_VERSION = 2;
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   musicEnabled: true,
   sfxEnabled: true,
-  volume: 25,
+  volume: 10,
 };
 
 type SoundSettingsListener = (settings: SoundSettings) => void;
@@ -31,7 +32,15 @@ export function loadSoundSettings(): SoundSettings {
     if (typeof window === 'undefined') return DEFAULT_SOUND_SETTINGS;
     const raw = window.localStorage.getItem(SOUND_SETTINGS_KEY);
     if (!raw) return DEFAULT_SOUND_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<SoundSettings>;
+    const parsed = JSON.parse(raw) as Partial<SoundSettings> & {
+      defaultVolumeVersion?: number;
+    };
+    const rawVolume =
+      typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 100
+        ? Math.round(parsed.volume)
+        : DEFAULT_SOUND_SETTINGS.volume;
+    const isOldDefault =
+      (parsed.defaultVolumeVersion ?? 1) < CURRENT_DEFAULT_VOLUME_VERSION && rawVolume === 25;
     return {
       musicEnabled:
         typeof parsed.musicEnabled === 'boolean'
@@ -41,10 +50,7 @@ export function loadSoundSettings(): SoundSettings {
         typeof parsed.sfxEnabled === 'boolean'
           ? parsed.sfxEnabled
           : DEFAULT_SOUND_SETTINGS.sfxEnabled,
-      volume:
-        typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 100
-          ? Math.round(parsed.volume)
-          : DEFAULT_SOUND_SETTINGS.volume,
+      volume: isOldDefault ? DEFAULT_SOUND_SETTINGS.volume : rawVolume,
     };
   } catch {
     return DEFAULT_SOUND_SETTINGS;
@@ -54,7 +60,10 @@ export function loadSoundSettings(): SoundSettings {
 export function saveSoundSettings(settings: SoundSettings): void {
   try {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SOUND_SETTINGS_KEY, JSON.stringify(settings));
+      window.localStorage.setItem(
+        SOUND_SETTINGS_KEY,
+        JSON.stringify({ ...settings, defaultVolumeVersion: CURRENT_DEFAULT_VOLUME_VERSION })
+      );
     }
   } catch {
     // Ignore storage quota errors
@@ -115,7 +124,7 @@ export function playSoundEffect(
   settings: SoundSettings = loadSoundSettings()
 ): void {
   if (!settings.sfxEnabled || settings.volume <= 0) return;
-  // Slightly warmer scaling so chimes stay crisp at the soft 25% default music volume
+  // Slightly warmer scaling so chimes stay crisp at the soft 10% default music volume
   const volScale = Math.min(0.18, (settings.volume / 100) * 0.22 + 0.02);
   if (kind === 'tap') {
     playTone(587.33, 0.14, volScale * 0.7);

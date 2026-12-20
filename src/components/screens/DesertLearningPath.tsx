@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Lock, Sparkles, X } from 'lucide-react';
 import { ILLUSTRATIONS } from '../../data/illustrations';
-import { PlayerState } from '../../game/engine';
+import { JokerPowerId, PlayerState } from '../../game/engine';
 import {
   AlphabetMapSummary,
   DesertBackdropKey,
@@ -78,6 +78,7 @@ interface DesertLearningPathProps {
   onAdvanceToNextMap?: () => void;
   onExerciseOpenChange?: (open: boolean) => void;
   onStageRewardCelebration?: (title: string, subtitle?: string) => void;
+  onConsumeJoker?: (jokerId: JokerPowerId) => boolean;
 }
 
 export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
@@ -97,6 +98,7 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
   nextAlphabetMapLabel,
   onAdvanceToNextMap,
   onExerciseOpenChange,
+  onConsumeJoker,
 }) => {
   const [activeExerciseStageId, setActiveExerciseStageId] = useState<string | null>(null);
   const [lockedNoticeMessage, setLockedNoticeMessage] = useState<string | null>(null);
@@ -195,6 +197,7 @@ export const DesertLearningPath: React.FC<DesertLearningPathProps> = ({
         onCreditMastery={onCreditMastery}
         onStageExamPassed={handleStageExamPassed}
         onStageExamFailed={onFailStageExam}
+        onConsumeJoker={onConsumeJoker}
         nextAlphabetMapLabel={isFinalLevel ? nextAlphabetMapLabel : undefined}
         onAdvanceToNextMap={isFinalLevel ? handleAdvanceNextMap : undefined}
       />

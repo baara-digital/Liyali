@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -18,7 +18,16 @@ import {
 import type { CloudAuthUser, CloudSyncStatus } from '../../services/firebaseSync';
 import { SHOP_ITEMS } from '../../data/content';
 import { getWonderChestArtifacts } from '../../game/artifacts';
-import { computeRank, PlayerState, RANK_THRESHOLDS, RankName } from '../../game/engine';
+import {
+  computeRank,
+  getShopItemCharges,
+  MAX_POWER_USES,
+  PlayerState,
+  RANK_THRESHOLDS,
+  RankName,
+  RECHARGE_POWER_PRICE,
+} from '../../game/engine';
+import { SHOP_ITEM_POWER_LABELS } from '../../game/jokers';
 import {
   loadSoundSettings,
   playSoundEffect,
@@ -39,9 +48,11 @@ type HeroSubModal = 'treasure' | 'shop' | 'settings' | null;
 interface MonHerosScreenProps {
   state: PlayerState;
   onPurchaseItem: (itemId: string, price: number) => void;
+  onRechargeItem?: (itemId: string, price?: number) => void;
   onToggleEquip: (itemId: string) => void;
   onUpdateHeroProfile?: (updates: { avatarId?: string; name?: string }) => void;
   onToggleReadingHints?: () => void;
+  onResetProgress?: () => void;
   onOpenCloudSync?: () => void;
   cloudUser?: CloudAuthUser | null;
   cloudSyncStatus?: CloudSyncStatus;
@@ -58,15 +69,19 @@ const SHORT_RANK_LABELS: Record<RankName, string> = {
 export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
   state,
   onPurchaseItem,
+  onRechargeItem,
   onToggleEquip,
   onUpdateHeroProfile,
   onToggleReadingHints,
+  onResetProgress,
   onOpenCloudSync,
   cloudUser,
   cloudSyncStatus = 'unconfigured',
 }) => {
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [activeModal, setActiveModal] = useState<HeroSubModal>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const resetConfirmRef = useRef<HTMLDivElement | null>(null);
   const [soundSettings, setSoundSettings] = useState<SoundSettings>(() => loadSoundSettings());
 
   const rankInfo = computeRank(state);
@@ -87,6 +102,16 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeModal]);
+
+  useEffect(() => {
+    setConfirmingReset(false);
+  }, [activeModal]);
+
+  useEffect(() => {
+    if (confirmingReset) {
+      resetConfirmRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [confirmingReset]);
 
   const updateSoundSettings = (patch: Partial<SoundSettings>) => {
     const next: SoundSettings = { ...soundSettings, ...patch };
@@ -506,16 +531,33 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
               const owned = state.ownedShopItems.includes(item.id);
               const equipped = state.equippedShopItems.includes(item.id);
               const canAfford = state.coins >= item.price;
+              const missingCoins = Math.max(0, item.price - state.coins);
+              const charges = getShopItemCharges(state, item.id);
+              const powerMeta = SHOP_ITEM_POWER_LABELS[item.id];
+              const needsRecharge = owned && charges < MAX_POWER_USES;
 
               return (
                 <article
                   key={item.id}
+                  data-testid={`shop-item-${item.id}`}
+                  data-owned={owned ? 'true' : 'false'}
                   className="parchment-card rounded-2xl p-3.5 flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2A190E]/10 border border-[#8C5A14]/30 p-1">
-                        <ShopItemIcon itemId={item.id} className="w-8 h-8" />
+                      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2A190E]/10 border border-[#8C5A14]/30 p-1">
+                        <ShopItemIcon
+                          itemId={item.id}
+                          className={`w-8 h-8 ${owned ? '' : 'grayscale-[40%] opacity-85'}`}
+                        />
+                        {!owned && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#2A190E] text-[#FDE68A]"
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                          </span>
+                        )}
                       </div>
                       <span className="font-arabic text-base text-[#8C5A14] leading-none pt-0.5" lang="ar">
                         {item.arabicLabel}
@@ -528,23 +570,50 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
                       <p className="text-xs text-[#4A2E1A] leading-snug mt-0.5">
                         {item.description}
                       </p>
+                      {powerMeta && (
+                        <p className="text-[11px] font-bold text-[#0F766E] leading-snug mt-1">
+                          Pouvoir : {powerMeta.badge} — {powerMeta.effect}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {owned ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSoundEffect('equip', soundSettings);
-                        onToggleEquip(item.id);
-                      }}
-                      className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                        equipped ? 'bg-[#0F766E] text-white' : 'bg-[#2A190E] text-[#FAF0D7]'
-                      }`}
-                    >
-                      {equipped && <Check className="w-3.5 h-3.5" />}
-                      <span>{equipped ? 'Équipé' : 'Équiper'}</span>
-                    </button>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[#4A2E1A]">
+                        <span>Charges d&apos;aide</span>
+                        <span className="tabular-nums text-[#0F766E]">
+                          {charges}/{MAX_POWER_USES}
+                        </span>
+                      </div>
+                      {needsRecharge && onRechargeItem && (
+                        <button
+                          type="button"
+                          disabled={state.coins < RECHARGE_POWER_PRICE}
+                          onClick={() => {
+                            playSoundEffect('reward', soundSettings);
+                            onRechargeItem(item.id, RECHARGE_POWER_PRICE);
+                          }}
+                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl gold-cta text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <GameIcon name="coin" className="w-3.5 h-3.5" />
+                          <span>Recharger ({MAX_POWER_USES}/{MAX_POWER_USES}) · {RECHARGE_POWER_PRICE} pièces</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSoundEffect('equip', soundSettings);
+                          onToggleEquip(item.id);
+                        }}
+                        className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                          equipped ? 'bg-[#0F766E] text-white' : 'bg-[#2A190E] text-[#FAF0D7]'
+                        }`}
+                      >
+                        {equipped && <Check className="w-3.5 h-3.5" />}
+                        <span>{equipped ? 'Équipé' : 'Équiper'}</span>
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -553,10 +622,18 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
                         playSoundEffect('reward', soundSettings);
                         onPurchaseItem(item.id, item.price);
                       }}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl gold-cta text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl gold-cta text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <GameIcon name="coin" className="w-4 h-4" />
-                      <span>Acheter · {item.price} pièces</span>
+                      {canAfford ? (
+                        <GameIcon name="coin" className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {canAfford
+                          ? `Acheter · ${item.price} pièces`
+                          : `${item.price} pièces (manque ${missingCoins})`}
+                      </span>
                     </button>
                   )}
                 </article>
@@ -706,6 +783,54 @@ export const MonHerosScreen: React.FC<MonHerosScreenProps> = ({
 
             {/* Installer l'application (PWA) */}
             <PWAInstallControl variant="settings" />
+
+            {/* Réinitialiser la partie (discret, confirmation en 2 étapes) */}
+            {onResetProgress && (
+              <div className="pt-2 border-t border-white/10">
+                {!confirmingReset ? (
+                  <button
+                    type="button"
+                    data-testid="reset-progress-btn"
+                    onClick={() => setConfirmingReset(true)}
+                    className="w-full min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold text-[#94A3B8] hover:text-[#FCA5A5] hover:bg-[#45141B]/40 transition cursor-pointer"
+                  >
+                    Réinitialiser ma partie
+                  </button>
+                ) : (
+                  <div
+                    ref={resetConfirmRef}
+                    role="alertdialog"
+                    aria-label="Confirmer la réinitialisation de la partie"
+                    className="rounded-2xl border border-[#F87171]/45 bg-[#361119]/85 p-3.5 space-y-2.5 text-center"
+                  >
+                    <p className="text-xs font-semibold text-[#FECACA]">
+                      Tout remettre à zéro (0 %, 0 pièce, 0/11 artefact) ?
+                    </p>
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="confirm-reset-progress-btn"
+                        onClick={() => {
+                          onResetProgress();
+                          setConfirmingReset(false);
+                          setActiveModal(null);
+                        }}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold cursor-pointer"
+                      >
+                        Confirmer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingReset(false)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl border border-white/20 bg-[#090D24] text-[#E2D9C5] text-xs font-bold cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
     </div>

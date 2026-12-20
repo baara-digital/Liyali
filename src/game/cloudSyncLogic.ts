@@ -34,6 +34,7 @@ export interface CloudProgressPayload {
     eye: { unlocked: boolean; uses: number; maxUses: number };
     tongue: { unlocked: boolean; uses: number; maxUses: number };
   };
+  shopPowerCharges?: Record<string, number>;
   collectedArtifactIds: string[];
   dailyReviewCoins: { date: string; earned: number };
   showReadingHints: boolean;
@@ -142,6 +143,7 @@ export function buildCloudProgressPayload(
         maxUses: MAX_POWER_USES,
       },
     },
+    shopPowerCharges: mergeMaxNumericMap(state.shopPowerCharges ?? {}, {}),
     collectedArtifactIds: getCollectedArtifactIds(state),
     dailyReviewCoins: {
       date: typeof state.dailyReviewCoins?.date === 'string' ? state.dailyReviewCoins.date : '',
@@ -303,6 +305,10 @@ export function mergePlayerStates(
         maxUses: MAX_POWER_USES,
       },
     },
+    shopPowerCharges: mergeMaxNumericMap(
+      local.shopPowerCharges ?? {},
+      remote.shopPowerCharges ?? {}
+    ),
     ownedShopItems: mergedOwned,
     equippedShopItems: mergedEquipped,
     showReadingHints:

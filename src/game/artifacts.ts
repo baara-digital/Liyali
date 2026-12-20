@@ -13,7 +13,7 @@ export interface WonderChestArtifact {
 }
 
 const RANK_UNLOCK_HINTS: Record<RankName, string> = {
-  Voyageur: 'Débloqué dès le début de ton voyage',
+  Voyageur: 'Valide ta première étape ou ton premier chapitre',
   'Apprenti magicien': 'Atteins le rang Apprenti magicien (20 % de progression)',
   Marchand: 'Atteins le rang Marchand (45 % de progression)',
   Vizir: 'Atteins le rang Vizir (70 % de progression)',
@@ -76,7 +76,7 @@ export function getWonderChestArtifacts(state: PlayerState): WonderChestArtifact
     name: `Médaillon ${r.rank}`,
     category: 'rang',
     iconName: RANK_ICON_NAMES[r.rank],
-    unlocked: rankInfo.currentScore >= r.minScore,
+    unlocked: r.minScore === 0 ? rankInfo.currentScore > 0 : rankInfo.currentScore >= r.minScore,
     description: r.subtitle,
     unlockHint: RANK_UNLOCK_HINTS[r.rank],
   }));

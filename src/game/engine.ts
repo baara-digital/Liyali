@@ -8,6 +8,7 @@ export type RankName =
   | 'Sultan';
 
 export type PowerId = 'eye' | 'tongue';
+export type JokerPowerId = 'reading' | 'translation' | 'fifty_fifty' | 'shield';
 
 export interface HeroProfile {
   name: string;
@@ -32,6 +33,8 @@ export interface PlayerState {
     eye: { unlocked: boolean; uses: number; maxUses: number };
     tongue: { unlocked: boolean; uses: number; maxUses: number };
   };
+  /** Remaining joker charges keyed by shop item id (e.g. shop_lamp, shop_astrolabe, shop_turban, shop_carpet) */
+  shopPowerCharges?: Record<string, number>;
   ownedShopItems: string[];
   equippedShopItems: string[];
   showReadingHints: boolean;
@@ -47,9 +50,26 @@ export const MAX_ENERGY = 5;
 export const MAX_POWER_USES = 3;
 export const MASTERY_THRESHOLD = 2;
 export const MAX_DAILY_REVIEW_COINS = 20;
+export const RECHARGE_POWER_PRICE = 5;
 export const STORAGE_KEY = 'layali_save_v1';
 
-export const AVAILABLE_CHAPTER_IDS = ['aladin_1'] as const;
+export const AVAILABLE_CHAPTER_IDS = [
+  'aladin_1',
+  'aladin_2',
+  'aladin_3',
+  'aladin_4',
+  'aladin_5',
+  'aladin_6',
+  'aladin_7',
+] as const;
+
+export const ALL_ALPHABET_STAGE_IDS: readonly string[] = [
+  'alpha_1_1', 'alpha_1_2', 'alpha_1_3', 'alpha_1_4', 'alpha_1_5',
+  'alpha_2_1', 'alpha_2_2', 'alpha_2_3', 'alpha_2_4', 'alpha_2_5',
+  'alpha_3_1', 'alpha_3_2', 'alpha_3_3', 'alpha_3_4', 'alpha_3_5',
+  'alpha_4_1', 'alpha_4_2', 'alpha_4_3', 'alpha_4_4', 'alpha_4_5',
+  'alpha_5_1', 'alpha_5_2', 'alpha_5_3', 'alpha_5_4', 'alpha_5_5',
+];
 
 export const RANK_THRESHOLDS: { rank: RankName; minScore: number; subtitle: string }[] = [
   { rank: 'Voyageur', minScore: 0, subtitle: 'Premiers pas sous les étoiles' },
@@ -67,7 +87,7 @@ export function createInitialPlayerState(overrides?: Partial<PlayerState>): Play
       avatarId: 'layla',
       robeColorId: 'indigo',
     },
-    coins: 5,
+    coins: 0,
     energy: MAX_ENERGY,
     maxEnergy: MAX_ENERGY,
     masteryCounts: {},
@@ -79,6 +99,7 @@ export function createInitialPlayerState(overrides?: Partial<PlayerState>): Play
       eye: { unlocked: false, uses: 0, maxUses: MAX_POWER_USES },
       tongue: { unlocked: false, uses: 0, maxUses: MAX_POWER_USES },
     },
+    shopPowerCharges: {},
     ownedShopItems: [],
     equippedShopItems: [],
     showReadingHints: true,
@@ -98,22 +119,22 @@ export function getMasteredItemIds(masteryCounts: Record<string, number>): strin
 }
 
 /**
- * Monotonic progression percentage (0..100) across available content:
- * mastered letters + mastered words/phrases + completed chapters.
+ * Monotonic progression percentage (0..100) across the full curriculum:
+ * all 5 alphabet steps (25 stages) + all 7 story chapters of "Le Conte de la Lampe Merveilleuse".
  * Never depends on coins and never decreases.
  */
 export function getProgressScore(state: PlayerState): number {
-  const masteredCount = LEARNING_ITEMS.filter(
-    (item) => (state.masteryCounts[item.id] ?? 0) >= MASTERY_THRESHOLD
+  const completedAlphabetStageCount = ALL_ALPHABET_STAGE_IDS.filter((id) =>
+    state.completedPathStages.includes(id)
   ).length;
   const completedChapterCount = AVAILABLE_CHAPTER_IDS.filter((id) =>
     state.completedChapters.includes(id)
   ).length;
-  const totalAvailable = LEARNING_ITEMS.length + AVAILABLE_CHAPTER_IDS.length;
+  const totalAvailable = ALL_ALPHABET_STAGE_IDS.length + AVAILABLE_CHAPTER_IDS.length;
   if (totalAvailable <= 0) return 0;
   return Math.min(
     100,
-    Math.round(((masteredCount + completedChapterCount) / totalAvailable) * 100)
+    Math.round(((completedAlphabetStageCount + completedChapterCount) / totalAvailable) * 100)
   );
 }
 
@@ -263,9 +284,12 @@ export function completePathStage(
     : [...state.completedPathStages, stageId];
   const nextInsufficient = (state.insufficientHeartsStages ?? []).filter((id) => id !== stageId);
 
+  const nextEnergy = Math.min(state.maxEnergy, state.energy + 1);
+
   if (creditItemIds.length === 0) {
     return {
       ...state,
+      energy: nextEnergy,
       completedPathStages: nextStages,
       insufficientHeartsStages: nextInsufficient,
     };
@@ -280,6 +304,7 @@ export function completePathStage(
 
   return {
     ...state,
+    energy: nextEnergy,
     completedPathStages: nextStages,
     masteryCounts: nextMastery,
     insufficientHeartsStages: nextInsufficient,
@@ -309,9 +334,51 @@ export function purchaseShopItem(
       coins: state.coins - price,
       ownedShopItems: [...state.ownedShopItems, itemId],
       equippedShopItems: [...state.equippedShopItems, itemId],
+      shopPowerCharges: {
+        ...(state.shopPowerCharges ?? {}),
+        [itemId]: MAX_POWER_USES,
+      },
     },
     ok: true,
   };
+}
+
+export function getShopItemCharges(state: PlayerState, itemId: string): number {
+  if (!state.ownedShopItems.includes(itemId)) return 0;
+  const charges = state.shopPowerCharges?.[itemId];
+  if (typeof charges === 'number' && Number.isFinite(charges)) {
+    return Math.max(0, Math.min(MAX_POWER_USES, Math.floor(charges)));
+  }
+  return MAX_POWER_USES;
+}
+
+export function rechargeShopItem(
+  state: PlayerState,
+  itemId: string,
+  price: number = RECHARGE_POWER_PRICE
+): { nextState: PlayerState; ok: boolean } {
+  if (!state.ownedShopItems.includes(itemId)) {
+    return { nextState: state, ok: false };
+  }
+  const current = getShopItemCharges(state, itemId);
+  if (current >= MAX_POWER_USES || state.coins < price) {
+    return { nextState: state, ok: false };
+  }
+  return {
+    nextState: {
+      ...state,
+      coins: state.coins - price,
+      shopPowerCharges: {
+        ...(state.shopPowerCharges ?? {}),
+        [itemId]: MAX_POWER_USES,
+      },
+    },
+    ok: true,
+  };
+}
+
+export function resetPlayerProgress(): PlayerState {
+  return createInitialPlayerState({ hasOnboarded: true });
 }
 
 export function toggleEquipShopItem(state: PlayerState, itemId: string): PlayerState {
@@ -426,6 +493,10 @@ export function loadPlayerState(): PlayerState {
         eye: { ...base.powers.eye, ...(parsed.powers?.eye ?? {}) },
         tongue: { ...base.powers.tongue, ...(parsed.powers?.tongue ?? {}) },
       },
+      shopPowerCharges:
+        parsed.shopPowerCharges && typeof parsed.shopPowerCharges === 'object'
+          ? parsed.shopPowerCharges
+          : {},
       masteryCounts: parsed.masteryCounts ?? {},
       tracedLetters: parsed.tracedLetters ?? [],
       completedQuizzes: parsed.completedQuizzes ?? [],
