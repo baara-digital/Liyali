@@ -4,6 +4,11 @@ import {
   isValidArabicSpeechText,
   normalizeArabicSpeechText,
 } from './audioCacheLogic.ts';
+import {
+  getArabicFallbackRate,
+  pickArabicSpeechVoice,
+  shouldRememberServerTtsUnavailable,
+} from './speechFallbackLogic.ts';
 
 export interface SpeechStatus {
   supported: boolean;
@@ -42,6 +47,8 @@ let sharedAudioContext: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let sharedAudioElement: HTMLAudioElement | null = null;
 let activeObjectUrl: string | null = null;
+let serverTtsUnavailable = false;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
 
 function notifyPlayback(next: SpeechPlaybackState): void {
   playbackState = next;
@@ -70,12 +77,26 @@ export function isItemAudioPlaying(text: string, slow = false): boolean {
   return playbackState.activeKey === buildTtsCacheKey(text, slow);
 }
 
+function getSpeechSynthesisApi(): SpeechSynthesis | null {
+  if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
+    return null;
+  }
+  return window.speechSynthesis;
+}
+
 export function getArabicSpeechStatus(): SpeechStatus {
-  const supported = typeof window !== 'undefined' && typeof fetch !== 'undefined';
+  const hasFetch = typeof window !== 'undefined' && typeof fetch !== 'undefined';
+  const synth = getSpeechSynthesisApi();
+  const hasSynth = Boolean(synth && typeof SpeechSynthesisUtterance !== 'undefined');
+  const pickedVoice = synth ? pickArabicSpeechVoice(synth.getVoices()) : null;
+
   return {
-    supported,
-    hasArabicVoice: supported,
-    voiceName: supported ? 'Gemini Arabic Voice' : null,
+    supported: hasFetch || hasSynth,
+    hasArabicVoice: Boolean(hasFetch && !serverTtsUnavailable) || Boolean(pickedVoice) || hasSynth,
+    voiceName:
+      !serverTtsUnavailable && hasFetch
+        ? 'Gemini Arabic Voice'
+        : pickedVoice?.name || (hasSynth ? 'Synthèse vocale ar-SA' : null),
   };
 }
 
@@ -139,6 +160,20 @@ function cleanupCurrentPlayback(): void {
       // Ignore revoke errors
     }
     activeObjectUrl = null;
+  }
+
+  const synth = getSpeechSynthesisApi();
+  if (synth && (activeUtterance || synth.speaking || synth.pending)) {
+    try {
+      if (activeUtterance) {
+        activeUtterance.onend = null;
+        activeUtterance.onerror = null;
+        activeUtterance = null;
+      }
+      synth.cancel();
+    } catch {
+      // Ignore speechSynthesis cancel errors
+    }
   }
 }
 
@@ -247,6 +282,105 @@ async function playBlobViaAudioElement(blob: Blob, token: number): Promise<boole
   }
 }
 
+function speakViaBrowserSynthesis(
+  text: string,
+  slow: boolean,
+  cacheKey: string,
+  token: number,
+  onStatus?: (status: SpeechStatus) => void
+): boolean {
+  const synth = getSpeechSynthesisApi();
+  if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+    return false;
+  }
+
+  try {
+    synth.cancel();
+  } catch {
+    // Ignore cancel errors
+  }
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'ar-SA';
+  utterance.rate = getArabicFallbackRate(slow);
+  utterance.pitch = 1.0;
+  utterance.volume = 1.0;
+
+  const pickedVoice = pickArabicSpeechVoice(synth.getVoices());
+  if (pickedVoice) {
+    utterance.voice = pickedVoice;
+    utterance.lang = pickedVoice.lang || 'ar-SA';
+  }
+
+  activeUtterance = utterance;
+
+  notifyPlayback({
+    activeKey: cacheKey,
+    activeText: text,
+    activeSlow: slow,
+    phase: 'playing',
+    errorMessage: null,
+    fromCache: false,
+  });
+
+  utterance.onend = () => {
+    if (token !== activeRequestToken) return;
+    activeUtterance = null;
+    notifyPlayback({
+      activeKey: null,
+      activeText: null,
+      activeSlow: false,
+      phase: 'idle',
+      errorMessage: null,
+      fromCache: false,
+    });
+  };
+
+  utterance.onerror = (event) => {
+    if (token !== activeRequestToken) return;
+    activeUtterance = null;
+    if (event.error === 'canceled' || event.error === 'interrupted') {
+      notifyPlayback({
+        activeKey: null,
+        activeText: null,
+        activeSlow: false,
+        phase: 'idle',
+        errorMessage: null,
+        fromCache: false,
+      });
+      return;
+    }
+    const msg = 'Prononciation vocale indisponible sur cet appareil.';
+    notifyPlayback({
+      activeKey: cacheKey,
+      activeText: text,
+      activeSlow: slow,
+      phase: 'error',
+      errorMessage: msg,
+      fromCache: false,
+    });
+    onStatus?.({
+      ...getArabicSpeechStatus(),
+      failed: true,
+      errorMessage: msg,
+    });
+  };
+
+  try {
+    synth.speak(utterance);
+    onStatus?.({
+      supported: true,
+      hasArabicVoice: Boolean(pickedVoice) || true,
+      voiceName: pickedVoice?.name || 'Synthèse vocale ar-SA',
+      failed: false,
+    });
+    return true;
+  } catch {
+    activeUtterance = null;
+    return false;
+  }
+}
+
 async function fetchGeminiArabicAudio(
   text: string,
   slow: boolean,
@@ -257,7 +391,7 @@ async function fetchGeminiArabicAudio(
   const timeoutId = window.setTimeout(() => {
     timedOut = true;
     timeoutController.abort();
-  }, 18000);
+  }, 12000);
   const onExternalAbort = () => timeoutController.abort();
   signal.addEventListener('abort', onExternalAbort, { once: true });
 
@@ -271,7 +405,7 @@ async function fetchGeminiArabicAudio(
     });
   } catch (err) {
     if (timedOut) {
-      throw new Error('La génération audio a pris trop de temps. Réessaie dans un instant.');
+      throw new Error('La génération audio a pris trop de temps.');
     }
     throw err;
   } finally {
@@ -280,6 +414,9 @@ async function fetchGeminiArabicAudio(
   }
 
   if (!response.ok) {
+    if (shouldRememberServerTtsUnavailable(response.status)) {
+      serverTtsUnavailable = true;
+    }
     let message = 'Prononciation audio indisponible pour le moment.';
     try {
       const payload = (await response.json()) as { error?: string };
@@ -288,6 +425,13 @@ async function fetchGeminiArabicAudio(
       // Keep default French message
     }
     throw new Error(message);
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html')) {
+    // Static SPA fallback served HTML instead of WAV audio (e.g., GitHub Pages)
+    serverTtsUnavailable = true;
+    throw new Error('Service audio serveur indisponible.');
   }
 
   const blob = await response.blob();
@@ -344,6 +488,19 @@ export function speakArabic(
       let fromCache = Boolean(cachedBlob);
 
       if (!audioBlob) {
+        if (serverTtsUnavailable) {
+          activeAbortController = null;
+          const startedFallback = speakViaBrowserSynthesis(
+            text,
+            slow,
+            cacheKey,
+            token,
+            options?.onStatus
+          );
+          if (startedFallback) return;
+          throw new Error('Prononciation audio indisponible sur cet appareil.');
+        }
+
         notifyPlayback({
           activeKey: cacheKey,
           activeText: text,
@@ -353,12 +510,28 @@ export function speakArabic(
           fromCache: false,
         });
 
-        audioBlob = await fetchGeminiArabicAudio(text, slow, controller.signal);
-        if (token !== activeRequestToken) return;
+        try {
+          audioBlob = await fetchGeminiArabicAudio(text, slow, controller.signal);
+          if (token !== activeRequestToken) return;
 
-        // Save to IndexedDB asynchronously without blocking playback start.
-        void setCachedAudio(cacheKey, audioBlob);
-        fromCache = false;
+          // Save to IndexedDB asynchronously without blocking playback start.
+          void setCachedAudio(cacheKey, audioBlob);
+          fromCache = false;
+        } catch (fetchErr) {
+          if (token !== activeRequestToken) return;
+          if ((fetchErr as { name?: string })?.name === 'AbortError') return;
+
+          activeAbortController = null;
+          const startedFallback = speakViaBrowserSynthesis(
+            text,
+            slow,
+            cacheKey,
+            token,
+            options?.onStatus
+          );
+          if (startedFallback) return;
+          throw fetchErr;
+        }
       }
 
       if (token !== activeRequestToken) return;
@@ -379,6 +552,15 @@ export function speakArabic(
         const playedEl = await playBlobViaAudioElement(audioBlob, token);
         if (token !== activeRequestToken) return;
         if (!playedEl) {
+          const startedFallback = speakViaBrowserSynthesis(
+            text,
+            slow,
+            cacheKey,
+            token,
+            options?.onStatus
+          );
+          if (startedFallback) return;
+
           notifyPlayback({
             activeKey: cacheKey,
             activeText: text,

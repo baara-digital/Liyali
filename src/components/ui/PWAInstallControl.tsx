@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, PlusSquare, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { withBasePath } from '../../utils/assetUrl';
 
 interface PWAInstallControlProps {
   variant?: 'card' | 'settings';
@@ -128,7 +129,7 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({ isIOS, onClose })
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/pwa-192x192.png"
+              src={withBasePath('/pwa-192x192.png')}
               alt="Icône Layali"
               className="w-11 h-11 rounded-xl border border-[#D4AF37]/50 shrink-0"
             />

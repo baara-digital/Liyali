@@ -1,3 +1,5 @@
+import { withBasePath } from './assetUrl.ts';
+
 export type MusicTrackId = 'accueil' | 'apprentissage' | 'histoire';
 
 export const DEFAULT_MUSIC_VOLUME = 0.1;
@@ -11,9 +13,9 @@ export const MUSIC_DUCK_FADE_MS = 220;
  * Note: "acceuil_58072405.mp3" matches the uploaded filename verbatim.
  */
 export const MUSIC_TRACK_URLS: Record<MusicTrackId, string> = {
-  accueil: '/assets/aistudio/acceuil_58072405.mp3',
-  apprentissage: '/assets/aistudio/apprentissage_66ba4bd9.mp3',
-  histoire: '/assets/aistudio/histoire_db854581.mp3',
+  accueil: withBasePath('/assets/aistudio/acceuil_58072405.mp3'),
+  apprentissage: withBasePath('/assets/aistudio/apprentissage_66ba4bd9.mp3'),
+  histoire: withBasePath('/assets/aistudio/histoire_db854581.mp3'),
 };
 
 export const MUSIC_TRACK_LABELS: Record<MusicTrackId, string> = {

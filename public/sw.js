@@ -1,19 +1,34 @@
 // Service Worker simple pour Layali — Les Mille et Une Nuits de l'Arabe
+// Compatible avec un déploiement en sous-dossier (ex: https://baara-digital.github.io/Liyali/)
 // Stratégie :
-// - Shell applicatif & icônes préchargés pour un démarrage rapide et l'installation PWA.
+// - Shell applicatif & icônes préchargés relativement au scope du Service Worker.
 // - Navigation HTML en Network-First (repli hors-ligne vers la page en cache).
 // - Ressources statiques & polices Google en Stale-While-Revalidate.
 // - Les appels /api/* (TTS audio), Firebase Auth/Firestore et requêtes non-GET ne sont jamais mis en cache ici.
 
-const CACHE_NAME = 'layali-shell-v2';
+const CACHE_NAME = 'layali-shell-v3';
+
+const SCOPE_PATH = (() => {
+  try {
+    const scopeUrl = new URL(self.registration.scope);
+    return scopeUrl.pathname.endsWith('/') ? scopeUrl.pathname : `${scopeUrl.pathname}/`;
+  } catch {
+    return './';
+  }
+})();
+
+function toScopedUrl(relativePath) {
+  const clean = String(relativePath || '').replace(/^\/+/, '');
+  return `${SCOPE_PATH}${clean}`;
+}
 
 const PRECACHE_URLS = [
-  '/',
-  '/manifest.json',
-  '/icon.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
+  toScopedUrl(''),
+  toScopedUrl('manifest.json'),
+  toScopedUrl('icon.svg'),
+  toScopedUrl('pwa-192x192.png'),
+  toScopedUrl('pwa-512x512.png'),
+  toScopedUrl('apple-touch-icon.png'),
 ];
 
 const STATIC_EXTENSION_RE = /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff|woff2|json)$/i;
@@ -63,15 +78,15 @@ function shouldHandleRequest(request, url) {
   const isSameOrigin = url.origin === self.location.origin;
 
   if (isSameOrigin) {
-    if (url.pathname.startsWith('/api/')) return false;
-    if (url.pathname === '/sw.js') return false;
+    if (url.pathname.includes('/api/')) return false;
+    if (url.pathname === toScopedUrl('sw.js')) return false;
     // Laisse passer les modules Vite internes en dev
     if (
-      url.pathname.startsWith('/@vite') ||
-      url.pathname.startsWith('/@react-refresh') ||
-      url.pathname.startsWith('/@fs/') ||
-      url.pathname.startsWith('/node_modules/') ||
-      url.pathname.startsWith('/src/')
+      url.pathname.includes('/@vite') ||
+      url.pathname.includes('/@react-refresh') ||
+      url.pathname.includes('/@fs/') ||
+      url.pathname.includes('/node_modules/') ||
+      url.pathname.includes('/src/')
     ) {
       return false;
     }
@@ -89,6 +104,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const appShellUrl = toScopedUrl('');
+
   // Pages HTML : Network-First avec repli hors-ligne
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -96,12 +113,12 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(appShellUrl, copy)).catch(() => {});
           }
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/'))
+          caches.match(request).then((cached) => cached || caches.match(appShellUrl))
         )
     );
     return;

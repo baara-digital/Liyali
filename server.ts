@@ -150,7 +150,7 @@ async function createApp() {
   const app = express();
   app.use(express.json({ limit: '16kb' }));
 
-  app.post('/api/tts', async (req, res) => {
+  app.post(['/api/tts', '/Liyali/api/tts'], async (req, res) => {
     const rawText = req.body?.text;
     const slow = Boolean(req.body?.slow);
 
@@ -213,10 +213,10 @@ async function createApp() {
   });
 
   app.use((req, res, next) => {
-    if (req.path === '/sw.js') {
+    if (req.path === '/sw.js' || req.path === '/Liyali/sw.js') {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Service-Worker-Allowed', '/');
-    } else if (req.path === '/manifest.json') {
+      res.setHeader('Service-Worker-Allowed', req.path.startsWith('/Liyali/') ? '/Liyali/' : '/');
+    } else if (req.path === '/manifest.json' || req.path === '/Liyali/manifest.json') {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     }
     next();
@@ -224,8 +224,11 @@ async function createApp() {
 
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('/', (_req, res) => {
+      res.redirect(302, '/Liyali/');
+    });
+    app.use('/Liyali', express.static(distDir));
+    app.get(['/Liyali', '/Liyali/*'], (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);

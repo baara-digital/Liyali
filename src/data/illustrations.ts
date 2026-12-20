@@ -1,4 +1,6 @@
-export const ILLUSTRATIONS = {
+import { withBasePath } from '../utils/assetUrl';
+
+const RAW_ILLUSTRATIONS = {
   homeDesert: '/assets/illustrations/home-desert.webp',
   sheherazadePortrait: '/assets/illustrations/sheherazade-portrait.webp',
   sheherazadePalace: '/assets/illustrations/sheherazade-palace.webp',
@@ -67,6 +69,10 @@ export const ILLUSTRATIONS = {
   ch7Case8: '/assets/aistudio/Noblewoman_smiling_on_marble_bal__d974b409_5fa32e5e.jpg',
   ch7Case9: '/assets/aistudio/Sheherazade_holding_glowing_stor__db2feb35_4cefe747.jpg',
 } as const;
+
+export const ILLUSTRATIONS: Record<keyof typeof RAW_ILLUSTRATIONS, string> = Object.fromEntries(
+  Object.entries(RAW_ILLUSTRATIONS).map(([key, url]) => [key, withBasePath(url)])
+) as Record<keyof typeof RAW_ILLUSTRATIONS, string>;
 
 export function getLessonItemIllustration(itemId: string, chapterId: 'prologue' | 'aladin_1'): string {
   if (chapterId === 'prologue') {

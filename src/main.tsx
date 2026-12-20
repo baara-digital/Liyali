@@ -6,7 +6,8 @@ createRoot(document.getElementById('root')!).render(<App />);
 
 if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+    const base = import.meta.env.BASE_URL || '/';
+    navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {
       // Service Worker non bloquant si l'environnement restreint l'enregistrement
     });
   });

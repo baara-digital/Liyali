@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getAvatarMeta } from '../../data/content';
 import { RankName } from '../../game/engine';
+import { withBasePath } from '../../utils/assetUrl';
 
 export type GameIconName =
   | 'coin'
@@ -18,19 +19,19 @@ export type GameIconName =
   | 'rank_sultan';
 
 const ICON_PATHS: Record<GameIconName, string> = {
-  coin: '/assets/sprites/icons/coin.webp',
-  flame: '/assets/sprites/icons/flame.webp',
-  lamp: '/assets/sprites/icons/lamp.webp',
-  turban: '/assets/sprites/icons/turban.webp',
-  carpet: '/assets/sprites/icons/carpet.webp',
-  astrolabe: '/assets/sprites/icons/astrolabe.webp',
-  eye: '/assets/sprites/icons/eye.webp',
-  tongue: '/assets/sprites/icons/tongue.webp',
-  rank_voyageur: '/assets/sprites/icons/rank_voyageur.webp',
-  rank_apprenti: '/assets/sprites/icons/rank_apprenti.webp',
-  rank_marchand: '/assets/sprites/icons/rank_marchand.webp',
-  rank_vizir: '/assets/sprites/icons/rank_vizir.webp',
-  rank_sultan: '/assets/sprites/icons/rank_sultan.webp',
+  coin: withBasePath('/assets/sprites/icons/coin.webp'),
+  flame: withBasePath('/assets/sprites/icons/flame.webp'),
+  lamp: withBasePath('/assets/sprites/icons/lamp.webp'),
+  turban: withBasePath('/assets/sprites/icons/turban.webp'),
+  carpet: withBasePath('/assets/sprites/icons/carpet.webp'),
+  astrolabe: withBasePath('/assets/sprites/icons/astrolabe.webp'),
+  eye: withBasePath('/assets/sprites/icons/eye.webp'),
+  tongue: withBasePath('/assets/sprites/icons/tongue.webp'),
+  rank_voyageur: withBasePath('/assets/sprites/icons/rank_voyageur.webp'),
+  rank_apprenti: withBasePath('/assets/sprites/icons/rank_apprenti.webp'),
+  rank_marchand: withBasePath('/assets/sprites/icons/rank_marchand.webp'),
+  rank_vizir: withBasePath('/assets/sprites/icons/rank_vizir.webp'),
+  rank_sultan: withBasePath('/assets/sprites/icons/rank_sultan.webp'),
 };
 
 const RANK_ICON_MAP: Record<RankName, GameIconName> = {
@@ -253,7 +254,7 @@ export const HeroPortrait: React.FC<{
       } ${className}`}
     >
       <img
-        src={`/assets/sprites/portraits/avatar_${meta.spriteIndex}.webp`}
+        src={withBasePath(`/assets/sprites/portraits/avatar_${meta.spriteIndex}.webp`)}
         alt={`Portrait de ${meta.name}`}
         decoding="async"
         className="w-full h-full object-cover object-top"
@@ -274,7 +275,7 @@ export const HeroFullBody: React.FC<{
   stripBeige = true,
 }) => {
   const meta = getAvatarMeta(avatarId);
-  const rawSrc = `/assets/sprites/bodies/body_${meta.spriteIndex}.webp`;
+  const rawSrc = withBasePath(`/assets/sprites/bodies/body_${meta.spriteIndex}.webp`);
   const src = useTransparentBeigeSrc(rawSrc, stripBeige);
 
   return (

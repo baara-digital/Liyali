@@ -6,6 +6,7 @@ import { SheherazadePortrait } from '../art/CharacterPortraits';
 import { RankMedallion } from '../art/GameAssets';
 import { TypewriterText } from '../ui/TypewriterText';
 import { ProgressiveImage } from '../ui/ProgressiveImage';
+import { withBasePath } from '../../utils/assetUrl';
 
 interface AccueilScreenProps {
   state: PlayerState;
@@ -98,8 +99,8 @@ export const AccueilScreen: React.FC<AccueilScreenProps> = ({
               <ProgressiveImage
                 src={
                   !prologueDone
-                    ? '/assets/illustrations/sheherazade-palace.webp'
-                    : '/assets/illustrations/comic-p1.webp'
+                    ? withBasePath('/assets/illustrations/sheherazade-palace.webp')
+                    : withBasePath('/assets/illustrations/comic-p1.webp')
                 }
                 alt=""
                 decorative
